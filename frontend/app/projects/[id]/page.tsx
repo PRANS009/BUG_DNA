@@ -1,0 +1,162 @@
+"use client";
+
+import { use, useEffect, useState } from "react";
+import { AppShell } from "@/components/AppShell";
+import { SeverityBadge } from "@/components/SeverityBadge";
+import { api } from "@/lib/api";
+import type { Project, SavedFinding, SavedScan } from "@/types/bugdna";
+import type { ComparisonState, ScanComparison, ScanComparisonRow, TriageRecord, TriageStatus } from "@/types/bugdna";
+
+export default function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const [project, setProject] = useState<Project | null>(null);
+  const [history, setHistory] = useState<SavedScan[]>([]);
+  const [selected, setSelected] = useState("");
+  const [findings, setFindings] = useState<SavedFinding[] | null>(null);
+  const [offset, setOffset] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [baselineId, setBaselineId] = useState("");
+  const [currentId, setCurrentId] = useState("");
+  const [comparison, setComparison] = useState<ScanComparison | null>(null);
+  const [comparisonBusy, setComparisonBusy] = useState(false);
+  const [comparisonState, setComparisonState] = useState<ComparisonState | "">("");
+  const [comparisonSeverity, setComparisonSeverity] = useState("");
+  const [comparisonPath, setComparisonPath] = useState("");
+  const [comparisonOffset, setComparisonOffset] = useState(0);
+  const [selectedComparison, setSelectedComparison] = useState<ScanComparisonRow | null>(null);
+  const [triage, setTriage] = useState<TriageRecord | null>(null);
+  const [triageStatus, setTriageStatus] = useState<TriageStatus>("open");
+  const [triageNote, setTriageNote] = useState("");
+  useEffect(() => {
+    let active = true;
+    Promise.all([api.project(id), api.projectScans(id)]).then(([p, scans]) => {
+      if (active) {
+        setProject(p);
+        setHistory(scans);
+        setSelected(scans[0]?.id ?? "");
+        setCurrentId(scans[0]?.id ?? "");
+        setBaselineId(scans[1]?.id ?? "");
+      }
+    }).catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [id]);
+
+  useEffect(() => {
+    if (!selected) return;
+    let active = true;
+    setFindings(null);
+    api.savedFindings(selected, offset).then(rows => {
+      if (active) setFindings(rows);
+    }).catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [selected, offset]);
+
+  useEffect(() => {
+    if (!compareOpen || !baselineId || !currentId) return;
+    let active = true;
+    setComparisonBusy(true);
+    api.compareScans(id, baselineId, currentId, { state: comparisonState || undefined, severity: comparisonSeverity || undefined, path: comparisonPath || undefined, offset: comparisonOffset }).then(value => {
+      if (active) setComparison(value);
+    }).catch(e => { if (active) setError(e.message); }).finally(() => {
+      if (active) setComparisonBusy(false);
+    });
+    return () => { active = false; };
+  }, [id, compareOpen, baselineId, currentId, comparisonState, comparisonSeverity, comparisonPath, comparisonOffset]);
+
+  useEffect(() => {
+    const findingId = selectedComparison?.current?.finding_id ?? selectedComparison?.baseline?.finding_id;
+    if (!findingId) return;
+    let active = true;
+    setTriage(null);
+    api.getTriage(findingId).then(value => {
+      if (!active) return;
+      setTriage(value);
+      setTriageStatus(value.status);
+      setTriageNote(value.note ?? "");
+    }).catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [selectedComparison]);
+
+  async function scan() {
+    setBusy(true);
+    setError("");
+    try {
+      const saved = await api.scanProject(id);
+      setHistory(previous => [saved, ...previous]);
+      setOffset(0);
+      setSelected(saved.id);
+      setCurrentId(saved.id);
+      setBaselineId(history[0]?.id ?? "");
+      setComparison(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Scan failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const current = history.find(s => s.id === selected);
+  return (
+    <AppShell title={project?.name ?? "Project"} subtitle={project?.description}>
+      {error && <p role="alert" className="mb-4 text-red-300">{error}</p>}
+      {project && <section className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <code className="break-all text-sm text-slate-300">{project.local_path ?? "No local source configured"}</code>
+          <button onClick={scan} disabled={busy || !project.local_path} className="rounded-lg bg-violet-700 px-4 py-2 disabled:opacity-50">
+            {busy ? "Scanning…" : "Scan project"}
+          </button>
+        </div>
+        <button onClick={() => setCompareOpen(value => !value)} disabled={history.length < 2} className="rounded-lg border border-cyan-800 px-4 py-2 text-cyan-200 disabled:opacity-40">
+          {compareOpen ? "Hide comparison" : "Compare scans"}
+        </button>
+        {history.length < 2 && <p className="text-sm text-slate-400">Scan this project again to compare changes.</p>}
+        {compareOpen && history.length >= 2 && <section className="space-y-5 rounded-xl border border-slate-800 bg-[#121A2B] p-5">
+          <div><h2 className="text-xl font-semibold">Scan comparison and triage</h2><p className="mt-1 text-sm text-slate-400">Findings are paired one-to-one by BugDNA fingerprint, file and symbol. Line movement alone does not break a match.</p></div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="space-y-1 text-sm">Baseline scan<select value={baselineId} onChange={e => { const value = e.target.value; setBaselineId(value); if (value === currentId) setCurrentId(history.find(s => s.id !== value)?.id ?? ""); setComparisonOffset(0); }} className="block w-full rounded-lg bg-slate-800 p-2">{history.filter(s => s.id !== currentId).map(s => <option key={s.id} value={s.id}>{new Date(s.started_at).toLocaleString()} · {s.status} · {s.snapshot_revision?.slice(0, 20) ?? "revision unavailable"}</option>)}</select></label>
+            <label className="space-y-1 text-sm">Current scan<select value={currentId} onChange={e => { const value = e.target.value; setCurrentId(value); if (value === baselineId) setBaselineId(history.find(s => s.id !== value)?.id ?? ""); setComparisonOffset(0); }} className="block w-full rounded-lg bg-slate-800 p-2">{history.filter(s => s.id !== baselineId).map(s => <option key={s.id} value={s.id}>{new Date(s.started_at).toLocaleString()} · {s.status} · {s.snapshot_revision?.slice(0, 20) ?? "revision unavailable"}</option>)}</select></label>
+          </div>
+          {comparisonBusy ? <p role="status">Comparing saved findings…</p> : comparison && <>
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{(["new", "still_present", "resolved", "needs_review"] as ComparisonState[]).map(state => <button key={state} onClick={() => { setComparisonState(comparisonState === state ? "" : state); setComparisonOffset(0); }} aria-pressed={comparisonState === state} className={`rounded-lg border p-3 text-left ${comparisonState === state ? "border-cyan-400 bg-cyan-950/40" : "border-slate-700 bg-[#0B1020]"}`}><span className="block text-xs uppercase text-slate-400">{state.replaceAll("_", " ")}</span><strong className="text-2xl">{comparison.summary[state] ?? 0}</strong></button>)}</div>
+            <div className="flex flex-wrap gap-3"><select aria-label="Filter comparison state" value={comparisonState} onChange={e => {setComparisonState(e.target.value as ComparisonState | ""); setComparisonOffset(0);}} className="rounded-lg bg-slate-800 p-2"><option value="">All states</option><option value="new">New</option><option value="still_present">Still present</option><option value="resolved">Resolved</option><option value="needs_review">Needs review</option></select><select aria-label="Filter severity" value={comparisonSeverity} onChange={e => {setComparisonSeverity(e.target.value); setComparisonOffset(0);}} className="rounded-lg bg-slate-800 p-2"><option value="">All severities</option>{["critical", "high", "medium", "low", "informational"].map(s => <option key={s}>{s}</option>)}</select><input aria-label="Filter file path" placeholder="Filter file path" value={comparisonPath} onChange={e => {setComparisonPath(e.target.value); setComparisonOffset(0);}} className="min-w-52 rounded-lg bg-slate-800 p-2" /></div>
+            {comparison.results.length === 0 ? <p className="text-slate-400">No findings changed in this comparison.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-sm"><thead className="text-slate-400"><tr><th className="p-2">State</th><th className="p-2">Severity</th><th className="p-2">Rule</th><th className="p-2">File</th><th className="p-2">Symbol</th><th className="p-2">Triage</th></tr></thead><tbody>{comparison.results.map(row => <tr key={row.id} className="cursor-pointer border-t border-slate-800 hover:bg-slate-800/50" onClick={() => setSelectedComparison(row)}><td className="p-2 capitalize">{row.state.replaceAll("_", " ")}</td><td className="p-2"><SeverityBadge severity={row.severity} /></td><td className="p-2">{row.rule_id}</td><td className="p-2 font-mono">{row.path}</td><td className="p-2">{row.symbol ?? "—"}</td><td className="p-2">{row.triage?.status?.replaceAll("_", " ") ?? "Open"}</td></tr>)}</tbody></table><nav className="mt-3 flex items-center gap-4 text-sm"><button disabled={comparisonOffset === 0} onClick={() => setComparisonOffset(Math.max(0, comparisonOffset - comparison.limit))} className="disabled:opacity-40">Previous</button><span>{comparisonOffset + 1}–{Math.min(comparisonOffset + comparison.results.length, comparison.total)} of {comparison.total}</span><button disabled={comparisonOffset + comparison.limit >= comparison.total} onClick={() => setComparisonOffset(comparisonOffset + comparison.limit)} className="disabled:opacity-40">Next</button></nav></div>}
+            {selectedComparison && <div className="space-y-4 rounded-lg border border-violet-800/50 bg-[#0B1020] p-4">
+              <div className="flex items-start justify-between gap-3"><div><h3 className="font-semibold">{selectedComparison.rule_id} · {selectedComparison.title}</h3><p className="font-mono text-xs text-slate-400">{selectedComparison.path} {selectedComparison.symbol ? `· ${selectedComparison.symbol}` : ""}</p></div><button onClick={() => setSelectedComparison(null)} aria-label="Close finding detail">×</button></div>
+              <p className="text-sm text-slate-300">{selectedComparison.explanation}</p>
+              <div className="grid gap-3 md:grid-cols-2">{([ ["Baseline", selectedComparison.baseline], ["Current", selectedComparison.current] ] as const).map(([label, loc]) => <div key={label} className="rounded bg-slate-900 p-3"><p className="text-xs uppercase text-slate-400">{label} location</p>{loc ? <><p className="font-mono text-sm">{loc.path}:{loc.line}-{loc.end_line}</p><pre className="mt-2 whitespace-pre-wrap text-xs text-slate-300">{loc.evidence}</pre></> : <p className="text-sm text-slate-500">No occurrence in this scan.</p>}</div>)}</div>
+              <div className="space-y-2 border-t border-slate-800 pt-3"><h4 className="font-medium">Developer triage</h4>{triage ? <><div className="flex flex-wrap gap-2"><select value={triageStatus} onChange={e => setTriageStatus(e.target.value as TriageStatus)} className="rounded bg-slate-800 p-2">{([["open", "Open"], ["investigating", "Investigating"], ["accepted_risk", "Accepted risk"], ["false_positive", "False positive"]] as const).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><input value={triageNote} onChange={e => setTriageNote(e.target.value)} maxLength={2000} placeholder="Optional note" className="min-w-52 flex-1 rounded bg-slate-800 p-2" /><button onClick={async () => { const findingId = selectedComparison.current?.finding_id ?? selectedComparison.baseline?.finding_id; if (!findingId) return; const value = await api.updateTriage(findingId, triageStatus, triageNote); setTriage(value); setComparison(previous => previous ? { ...previous, results: previous.results.map(item => item.id === selectedComparison.id ? { ...item, triage: { status: value.status, note: value.note, actor_id: value.actor_id, updated_at: value.updated_at } } : item) } : previous); }} className="rounded bg-violet-700 px-3 py-2">Save triage</button></div><ul className="space-y-1 text-xs text-slate-400">{triage.history.map((event, index) => <li key={`${event.created_at}-${index}`}>{new Date(event.created_at).toLocaleString()} · {event.previous_status ?? "none"} → {event.status} · actor {event.actor_id}{event.note ? ` · ${event.note}` : ""}</li>)}</ul></> : <p className="text-sm text-slate-400">Loading triage history…</p>}</div>
+            </div>}
+          </>}
+        </section>}
+        {!current ? <p className="text-slate-400">This project has no saved scans.</p> : <>
+          <label className="block space-y-2">
+            <span>Scan history</span>
+            <select value={selected} onChange={e => {setSelected(e.target.value); setOffset(0); setError("");}} className="block max-w-full rounded-lg bg-slate-800 p-2">
+              {history.map(s => <option key={s.id} value={s.id}>{new Date(s.started_at).toLocaleString()} · {s.status} · {s.id.slice(0,8)}</option>)}
+            </select>
+          </label>
+          <p>{current.summary.parsed_files} files parsed · {current.summary.failed_files} failed · {current.summary.skipped_files} skipped</p>
+          <h2 className="text-lg font-semibold">Saved findings</h2>
+          {findings === null ? <p aria-live="polite">{error ? "Findings unavailable." : "Loading findings…"}</p> :
+            findings.length === 0 ? <p>No findings on this page.</p> :
+            findings.map(f => <details key={f.id} className="rounded-lg border border-slate-700 bg-[#121A2B] p-4">
+              <summary className="cursor-pointer">{f.title} · <SeverityBadge severity={f.severity} /> · <code>{f.path}:{f.line}</code></summary>
+              <div className="mt-4 space-y-2 text-sm text-slate-300">
+                <p>{f.rule_id} · {f.lifecycle} · {f.historical_occurrences} occurrences</p>
+                <p>{f.evidence}</p><p>{f.recommendation}</p>
+                <p className="break-all font-mono">BugDNA {f.exact_fingerprint}</p>
+              </div>
+            </details>)}
+          <nav aria-label="Finding pages" className="flex gap-5 text-sm">
+            <button disabled={!offset} onClick={() => setOffset(offset - 25)} className="disabled:opacity-40">Previous</button>
+            <span>Page {1 + offset / 25}</span>
+            <button disabled={findings?.length !== 25} onClick={() => setOffset(offset + 25)} className="disabled:opacity-40">Next</button>
+          </nav>
+        </>}
+      </section>}
+      {!project && !error && <p role="status">Loading project…</p>}
+    </AppShell>
+  );
+}

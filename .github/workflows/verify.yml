@@ -1,0 +1,64 @@
+name: Verify BugDNA
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: bugdna
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - uses: actions/setup-node@v4
+        with: {node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json}
+      - run: python -m pip install -r backend/requirements-dev.txt
+      - working-directory: backend
+        run: |
+          python -m ruff check app tests
+          python -m pytest -q --cov=app --cov-report=xml
+      - working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg2://postgres:ci-only-password@localhost:5432/bugdna
+        run: |
+          python -m alembic upgrade head
+          python -m alembic check
+          python -c 'from fastapi.testclient import TestClient; from app.main import app; r=TestClient(app).post("/api/v1/auth/register",json=dict(email="postgres@example.test",full_name="CI",password="fixture-only")); assert r.status_code == 201, r.status_code'
+      - working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build
+          npm run typecheck
+      - run: |
+          python scripts/smoke.py
+          python scripts/check_ollama_transport.py
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+          python scripts/browser_workflow.py
+      - uses: actions/upload-artifact@v4
+        with: {name: backend-coverage, path: backend/coverage.xml}
+      - env:
+          POSTGRES_PASSWORD: ci-only-password
+          AUTH_SECRET_KEY: ci-only-fixture-signing-key-for-containers
+        run: |
+          docker compose config --quiet
+          docker compose build
+          docker build -t bugdna-test-runner:local runner
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: pip install pip-audit && pip-audit -r backend/requirements.txt
+      - working-directory: frontend
+        run: npm audit --audit-level=high

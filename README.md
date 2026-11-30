@@ -1,0 +1,137 @@
+# BugDNA AI
+
+Understand Your Bugs. Discover Their DNA.
+
+A Python code intelligence platform. The FastAPI backend and Next.js App Router frontend run independently. The foundation requires Python 3.11+ and Node 20.9+. On an 8 GB Mac run one backend worker. The frontend build uses one worker.
+
+## Local setup
+
+From the project directory on macOS or Linux:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r backend/requirements-dev.txt
+cd backend
+cp .env.example .env
+python -m app
+```
+
+From a second terminal in the project directory:
+
+```sh
+cd frontend
+cp .env.example .env.local
+npm install
+npm run dev
+```
+
+Open http://localhost:3000. The public backend URL is set at frontend build time. The backend reads its environment file from its working directory. Interactive API documentation is at http://127.0.0.1:8000/docs.
+
+## Verification
+
+```sh
+curl --fail http://127.0.0.1:8000/health
+(cd backend && ../.venv/bin/python -m pytest -v)
+(cd frontend && npm run build && npm run typecheck)
+```
+
+The liveness endpoint returns `{"status":"ok"}` and requires no external services.
+
+## Python scanner
+
+Configure an explicitly authorized **canonical absolute** workspace path in backend/.env, using JSON array syntax. Create a dedicated directory for projects and inspect trusted local source only. Example setting:
+
+    SCANNER_AUTHORIZED_ROOTS=["/absolute/workspace"]
+
+Restart the backend after settings changes. Use an existing directory beneath that workspace.
+
+```sh
+curl --fail http://127.0.0.1:8000/api/v1/scanner/health
+curl --fail -X POST http://127.0.0.1:8000/api/v1/scanner/scan \
+  -H 'Content-Type: application/json' \
+  -d '{"project_path":"/absolute/workspace/my-project"}'
+# Substitute the scan_id returned by the POST.
+curl --fail "http://127.0.0.1:8000/api/v1/scanner/scan/$SCAN_ID"
+```
+
+The response includes the UUID, UTC timestamps, duration, scanner version, applied limits, summary, per-file records and errors. An empty authorized directory returns the following fields (excerpt):
+
+```json
+{"status":"completed","complete":true,"files":[],"errors":[]}
+```
+
+Local scanning reads each regular Python file through a pinned parent descriptor. Syntax errors are recorded per file. The engine never imports the project or installs its dependencies. The scanner requires POSIX descriptor operations available on macOS and Linux. Keep the service on loopback. Production mode disables filesystem-path submissions. AST metadata can contain private names and expressions.
+
+The default budgets are 1 MiB per file, 5,000 files, 120 seconds, one simultaneous scan and a 2 MiB serialized report. Limits also apply to directory depth (64) and AST nodes (20,000 per file). Expression previews truncate at 512 characters. A deadline is cooperative between directory entries and files. An individual parse occurs in-process and can exceed the deadline. Use an isolated, read-only snapshot and process-level resource limits before accepting untrusted uploaded repositories. Scans of a live working tree do not provide atomic repository snapshots.
+
+Virtual environments, conventional build and tool caches, links and special files are excluded. Set SCANNER_EXTRA_EXCLUSIONS to a JSON array of directory basenames. Symlink following is unsupported. Only the configured workspace owner should be able to create hard links or mounts there.
+
+A single process retains at most 20 serialized reports for one hour. Expired entries are pruned on access. Restarting loses them and multiple worker processes do not share them. See [architecture](docs/architecture.md) and [API reference](docs/api.md).
+
+## Findings and assistance
+
+Scans also run isolated Ruff checks and custom AST rules. Each finding has an occurrence ID, exact BugDNA fingerprint, similarity group and historical state. A complete rescan can mark an absent pattern resolved. A partial scan preserves earlier open findings. Read the [API examples](docs/api.md) for deterministic explanations and local assistance.
+
+AI is disabled by default. To use an existing local Ollama service, set AI_ENABLED=true and AI_MODEL to an installed compatible model tag in backend/.env. The default tag is qwen2.5-coder:1.5b. No model is downloaded by the application. If generation fails, the response still contains the deterministic evidence. See backend/.env.example for the model context, timeout and output limits.
+
+For a reproducible HTTP adapter check, run `.venv/bin/python scripts/check_ollama_transport.py` from the project root. This starts an ephemeral local test server with synthetic responses. Current phase-by-phase acceptance evidence and outstanding work are in [PHASE_STATUS.md](PHASE_STATUS.md).
+
+## Project workflow
+
+Register, open **Projects**, create a project with an authorized local path, select its name and choose **Scan project**. The project page shows persisted scans and paginated findings. Refresh the page or restart the backend to revisit history. The standalone **Code Scanner** uses temporary reports and offers local AI assistance, patch review and regression-test proposals for individual findings. Use a private writable copy when exercising patch workflows.
+
+Project and account records use SQLite in local development. Configure a persistent private `AUTH_SECRET_KEY` in backend/.env to retain logins across restarts. Without one the development process generates a temporary signing key. The release configuration requires an explicit key. Sign-out revokes the current token in the database.
+
+Dashboard metrics cover projects owned by the signed-in user. File counts use the latest scan per project. Open findings count tracked fingerprints. The health score deducts 15 points for each critical, 8 per high, 3 per medium and 1 per low open fingerprint from 100, with a floor of zero. Partial coverage can miss issues. The UI displays “Awaiting scan” before the first scan.
+
+## Compare scans and triage
+
+Apply the database migration before using scan history comparison or triage. From the repository root, after creating `.venv` and installing requirements:
+
+```sh
+cd backend
+cp .env.example .env  # only needed for a new local setup
+../.venv/bin/python -m alembic upgrade head
+```
+
+Start the backend and frontend in separate terminals (from the repository root):
+
+```sh
+cd backend && ../.venv/bin/python -m app
+```
+
+```sh
+cd frontend && npm run dev
+```
+
+Open http://127.0.0.1:3000, sign in, open a project, and run a scan. Change Python code and run another scan. On the project details page, choose **Compare scans**. The comparison defaults to the latest usable scan and its closest earlier scan. Use the selectors to compare another pair. Select a state count to filter; use severity and file filters to narrow the paginated findings. Open a row to review both source locations, evidence and why it matched or needs review. Set Open, Investigating, Accepted risk or False positive, add an optional note and save. Triage is stored separately from scan status and appears again after reloading the page.
+
+For a repeatable real-scanner workflow demonstration, run this from the repository root:
+
+```sh
+(cd backend && ../.venv/bin/python -m pytest -q tests/test_scan_comparison_triage.py::test_two_scan_workflow_and_triage_survive_reload)
+```
+
+The test creates an isolated two-file Python project, runs the authenticated persistent scan API twice, moves a mutable-default finding down several lines, fixes a bare-except finding, introduces a dynamic-evaluation finding, and makes the file containing a shell-enabled subprocess call unparseable. The expected actual comparison counts are **1 New, 1 Still present, 1 Resolved, and 1 Needs review**. It then marks the persistent finding Investigating and confirms the status and note survive a new application client using the same database.
+
+The comparison endpoint is `GET /api/v1/projects/{project_id}/comparison`; it accepts baseline/current scan IDs, state, severity, path, limit and offset. Summary counts describe the full unfiltered comparison and are calculated before pagination. Triage is available at `GET /api/v1/findings/{finding_id}/triage` and `PATCH /api/v1/findings/{finding_id}/triage`. Ambiguous duplicate occurrences cannot receive or inherit a triage decision. Comparisons involving older scan rows without stored analyzer coverage metadata return Needs review when coverage is needed to infer New or Resolved.
+
+## Local verification
+
+```sh
+(cd backend && ../.venv/bin/python -m ruff check app tests)
+(cd backend && ../.venv/bin/python -m pytest -q --cov=app --cov-report=xml)
+(cd frontend && npm ci && npm test && npm run build && npm run typecheck)
+.venv/bin/python scripts/smoke.py
+```
+
+The browser workflow requires free loopback ports 3000 and 8000, a frontend built with the default backend URL, Python Playwright and its Chromium installation. It registers a temporary account in an isolated database, scans a fixture repository through the UI and checks the saved finding after reload.
+
+```sh
+.venv/bin/python -m pip install playwright
+.venv/bin/python -m playwright install chromium
+.venv/bin/python scripts/browser_workflow.py
+```
+
+See [deployment and recovery](docs/deployment.md), [security boundaries](docs/security.md), [troubleshooting](docs/troubleshooting.md) and [release status](PHASE_STATUS.md) before sharing an instance.

@@ -1,0 +1,9 @@
+*
+!app
+!app/**
+!requirements.txt
+!alembic
+!alembic/**
+!alembic.ini
+**/__pycache__
+**/.DS_Store

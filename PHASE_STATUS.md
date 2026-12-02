@@ -2,7 +2,7 @@
 
 Updated: 2026-12-02
 
-Local review and the reusable Action were pushed to `origin/main` in `6b2e657`; the pinned-action documentation followed in `c6e5b1d`. The durable PR review ingestion and project UI changes in this working tree are ready for verification and push. GitHub Actions run status could not be queried because the GitHub CLI is not installed; no live PR or comment publication was observed.
+Local review and the reusable Action were pushed to `origin/main` in `6b2e657`; the pinned-action documentation followed in `c6e5b1d`; durable PR review ingestion and the project UI were pushed in `45b031f`. GitHub Actions run status could not be queried because the GitHub CLI is not installed; no live PR or comment publication was observed.
 
 ## Day 1 baseline
 
@@ -82,4 +82,4 @@ Observed baseline checks before changes:
 - GitHub workflows and publisher behavior are fixture-tested but have not run on GitHub. The authenticated existing GitHub routes still do not fetch remote revisions; use the reusable Action for PR analysis. Live fork behavior, real comment publication and external API transfer remain unverified.
 - Local CLI scans do not send project data externally. In CI, a report is transferred only when the trusted publisher is explicitly configured with `BUGDNA_API_URL` and a project token; GitHub-hosted runtime/artifact quotas depend on the repository plan.
 - No customer interview, real pilot, payment or production deployment occurred. Agency roles, weekly summaries, precision evaluation, performance benchmarks and business validation remain open.
-- Current working-tree delivery task: commit and push the verified Day 15–17 changes. Then verify the Action on an authorized GitHub test repository (including a two-push update); `gh` is not installed here, so live workflow status cannot be queried. Next product milestone after that is the smallest project membership model, followed by weekly summaries. Evaluation, benchmarks, privacy/release audit and customer pilot evidence remain open. Business validation is not complete.
+- Next task: verify the Action on an authorized GitHub test repository (including a two-push update); `gh` is not installed here, so live workflow status cannot be queried. Then prioritize the smallest project membership model and weekly summaries. Evaluation, benchmarks, privacy/release audit and customer pilot evidence remain open. Business validation is not complete.

@@ -48,6 +48,27 @@ curl --fail "http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/scans" -H "Author
 curl --fail "http://127.0.0.1:8000/api/v1/scans/$SCAN_ID/findings?offset=0&limit=25" -H "Authorization: Bearer $TOKEN"
 ```
 
+## CI pull request review history
+
+Run `alembic upgrade head` before enabling these endpoints on PostgreSQL. A project owner must set `repo_url` to the GitHub repository and create a project-scoped CI token:
+
+```sh
+curl --fail -X POST "$BASE/projects/$PROJECT_ID/ci-review-token" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+The token is returned once; the database stores only its SHA-256 digest. Save it as a GitHub Actions secret, and set the repository variable `BUGDNA_API_URL` to the backend HTTPS base URL. The separate trusted `workflow_run` publisher uploads only after it confirms and publishes the current PR report; the untrusted analysis job never receives this credential. The report is limited to 2 MiB, must match the project's repository, and contains finding evidence and revision metadata rather than source files. Retrying the same PR/head/analyzer configuration returns the existing record.
+
+| Method | Path | Authorization | Result |
+| --- | --- | --- | --- |
+| POST | /api/v1/reviews/ingest | Project CI bearer token | Ingest a validated versioned PR report; duplicate retries are idempotent |
+| GET | /api/v1/projects/{project_id}/reviews?limit=20&offset=0 | Project owner session | Paginated summaries, newest first |
+| GET | /api/v1/projects/{project_id}/reviews/{review_id} | Project owner session | Full stored versioned report |
+| POST | /api/v1/projects/{project_id}/ci-review-token | Project owner session | Create/rotate a one-time token |
+| DELETE | /api/v1/projects/{project_id}/ci-review-token | Project owner session | Revoke the project token |
+
+The API rejects cross-project token use, mismatched repository reports, malformed schemas, non-JSON content and oversized payloads. CI ingestion is optional; local review and the Actions job summary/artifact remain usable without a BugDNA server.
+
 Local patch generation uses POST /api/v1/scanner/scan/{scan_id}/findings/{finding_id}/fix. Read the proposed diff then POST its exact diff_hash to /api/v1/fixes/{fix_id}/approve. Applying and rolling back require separate POST requests to the apply and rollback subpaths. A 409 means the review state or source revision changed. Regression test generation uses the tests subpath on the same occurrence. Execution requires approval at /api/v1/tests/{test_id}/approve and an explicit request to /api/v1/tests/{test_id}/execute.
 
 GitHub review accepts caller-supplied changed files for a locally registered repository. Webhook verification requires GITHUB_WEBHOOK_SECRET. A successful dry-run approval returns status approved_dry_run and comments_published=false. The running backend serves its precise route schemas at /openapi.json.

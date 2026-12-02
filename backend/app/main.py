@@ -18,6 +18,7 @@ from app.api.routes import (
     github,
     health,
     projects,
+    reviews,
     scanner,
     scans,
     tests,
@@ -99,6 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     service.state.github = GitHubService(config)
     service.include_router(auth.router, prefix=config.api_v1_prefix)
     service.include_router(projects.router, prefix=config.api_v1_prefix)
+    service.include_router(reviews.router, prefix=config.api_v1_prefix)
     service.include_router(scans.router, prefix=config.api_v1_prefix)
     service.include_router(dashboard.router, prefix=config.api_v1_prefix)
     service.include_router(github.router, prefix=config.api_v1_prefix)

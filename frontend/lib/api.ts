@@ -1,9 +1,11 @@
 import type {
   AuthResponse,
+  CIReviewToken,
   DashboardSummary,
   DependencyGraphReport,
   FixProposal,
   Project,
+  PullRequestReview,
   RegressionTestProposal,
   RootCauseExplanation,
   ScanReport,
@@ -89,6 +91,14 @@ export const api = {
     apiFetch<DashboardSummary>("/api/v1/dashboard/summary", {}, true),
 
   project: (id: string) => apiFetch<Project>(`/api/v1/projects/${id}`, {}, true),
+  projectReviews: (id: string, limit = 20, offset = 0) =>
+    apiFetch<PullRequestReview[]>(`/api/v1/projects/${id}/reviews?limit=${limit}&offset=${offset}`, {}, true),
+  projectReviewToken: (id: string) =>
+    apiFetch<CIReviewToken>(`/api/v1/projects/${id}/ci-review-token`, { method: "POST" }, true),
+  revokeProjectReviewToken: (id: string) =>
+    apiFetch<void>(`/api/v1/projects/${id}/ci-review-token`, { method: "DELETE" }, true),
+  projectReview: (projectId: string, reviewId: string) =>
+    apiFetch<PullRequestReview>(`/api/v1/projects/${projectId}/reviews/${reviewId}`, {}, true),
   projectScans: (id: string) => apiFetch<SavedScan[]>(`/api/v1/projects/${id}/scans`, {}, true),
   compareScans: (projectId: string, baselineId: string, currentId: string, filters: { state?: string; severity?: string; path?: string; offset?: number } = {}) => {
     const q = new URLSearchParams({ baseline_scan_id: baselineId, current_scan_id: currentId });

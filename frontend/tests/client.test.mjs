@@ -31,3 +31,19 @@ test("local scanner reports server validation failures to the caller", async (t)
     Response.json({detail: "Project directory is outside configured roots"}, {status: 403}));
   await assert.rejects(api.runLocalScan("/fixture"), /outside configured roots/);
 });
+
+test("project review history and one-time CI token use the authenticated client", async (t) => {
+  globalThis.window = {localStorage: {getItem: () => "owner-session"}};
+  t.after(() => { delete globalThis.window; });
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(options.headers.get("authorization"), "Bearer owner-session");
+    if (String(url).includes("ci-review-token")) {
+      assert.equal(options.method, "POST");
+      return Response.json({project_id: "p1", token: "one-time-token", created_at: "2026-12-02T00:00:00Z"});
+    }
+    assert.ok(String(url).includes("/api/v1/projects/p1/reviews?limit=20&offset=0"));
+    return Response.json([]);
+  });
+  assert.equal((await api.projectReviewToken("p1")).token, "one-time-token");
+  assert.deepEqual(await api.projectReviews("p1"), []);
+});

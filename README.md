@@ -113,9 +113,22 @@ The JSON report also records changed paths and Git-detected renames. A renamed f
 
 The reusable composite action lives at [`.github/actions/review`](.github/actions/review/action.yml). [The example workflow](docs/examples/bugdna-review.yml) pins it to the published implementation commit `6b2e657920b8278468856e8194bd1f8c45066f96`. The action runs the same local CLI and scanner against exact target/head SHAs, finds the merge base, and optionally compares the previous PR head. It does not install or execute PR project dependencies or tests. The job summary and 14-day JSON artifact work with read-only `contents` and `pull-requests` permissions.
 
-For a persistent same-repository comment, also install [the publisher workflow](.github/workflows/bugdna-comment.yml) and [its trusted renderer](.github/scripts/publish_pr_comment.cjs) on the client's default branch. The publisher uses a separate `workflow_run` job, checks the current PR head before writing, and updates only a comment authored by `github-actions[bot]` with BugDNA's marker. It skips fork PRs, which retain the read-only summary and artifact. Its job needs `actions: read`, `issues: write` and `pull-requests: write`; the analysis job remains read-only. This workflow has not been executed against a live GitHub repository from this checkout.
+For a persistent same-repository comment, also install [the publisher workflow](.github/workflows/bugdna-comment.yml) and both trusted helpers ([comment renderer](.github/scripts/publish_pr_comment.cjs), [report ingester](.github/scripts/ingest_ci_report.cjs)) on the client's default branch. The publisher uses a separate `workflow_run` job, checks the current PR head before writing, and updates only a comment authored by `github-actions[bot]` with BugDNA's marker. It skips fork PRs, which retain the read-only summary and artifact. Its job needs `actions: read`, `issues: write` and `pull-requests: write`; the analysis job remains read-only. This workflow has not been executed against a live GitHub repository from this checkout.
 
 GitHub-hosted runner minutes, artifact retention and API rate limits depend on the repository's GitHub plan and usage. The two workflows and publisher code are prepared for an authorized pilot, but enabling them in a client repository and publishing a comment are external actions that have not occurred.
+
+### Persist CI reviews in the web app
+
+For shared review history, first apply migrations and set the project **GitHub repository URL** to the same `owner/repository` reported by the Action. On the project page choose **Create or rotate CI token**, then save the returned value as the client repository secret `BUGDNA_INGEST_TOKEN`. Set the repository variable `BUGDNA_API_URL` to the reachable HTTPS base URL for this BugDNA backend. The separate trusted `workflow_run` publisher receives these settings only after it verifies the report and publishes the marked PR comment; the analysis job never receives the project token. Upload failures are reported separately and do not erase the local Actions summary, artifact or comment. Do not use `127.0.0.1` as the API URL for GitHub-hosted runners; they cannot reach a developer's laptop.
+
+The token is project-scoped and its hash is stored by the backend. The upload is capped at 2 MiB, validates repository identity and report schema, and is idempotent for a pull request head and analyzer configuration. The project page lists stored PR summaries and opens the saved report. CI credentials can be revoked from the same page. Reports contain revisions, finding locations and bounded analyzer evidence, not full source files. This optional upload sends that report to the backend you configured; local CLI use does not.
+
+Apply the schema migration before enabling CI ingestion on an existing persistent database:
+
+```sh
+cd backend
+../.venv/bin/python -m alembic upgrade head
+```
 
 ## Project workflow
 

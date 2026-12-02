@@ -79,11 +79,14 @@ jobs:
           BUGDNA_REPORT_DIRECTORY: ${{ runner.temp }}/bugdna-report
           BUGDNA_ARTIFACT_OUTCOME: ${{ steps.artifact.outcome }}
           BUGDNA_PR_NUMBER: ${{ steps.identify.outputs.number }}
+          BUGDNA_API_URL: ${{ vars.BUGDNA_API_URL }}
+          BUGDNA_INGEST_TOKEN: ${{ secrets.BUGDNA_INGEST_TOKEN }}
         with:
           script: |
             const fs = require("node:fs");
             const path = require("node:path");
             const { publishReviewComment } = require(path.join(process.env.GITHUB_WORKSPACE, ".github/scripts/publish_pr_comment.cjs"));
+            const { ingestCIReport } = require(path.join(process.env.GITHUB_WORKSPACE, ".github/scripts/ingest_ci_report.cjs"));
             if (process.env.BUGDNA_ARTIFACT_OUTCOME !== "success") {
               await core.summary.addHeading("BugDNA publication").addRaw("Skipped: the review artifact was unavailable; the analysis job summary remains available.").write();
               return;
@@ -107,7 +110,14 @@ jobs:
                 report,
                 getLatestPullRequest,
               });
-              await core.summary.addHeading("BugDNA publication").addRaw(`${result.status}: ${result.operation || result.reason || "complete"}.`).write();
+              const ingestion = await ingestCIReport({
+                apiUrl: process.env.BUGDNA_API_URL,
+                token: process.env.BUGDNA_INGEST_TOKEN,
+                report,
+                publicationStatus: result.status,
+              });
+              const ingestionText = `${ingestion.status}${ingestion.reviewId ? ` (${ingestion.reviewId})` : ""}${ingestion.reason ? `: ${ingestion.reason}` : ""}`;
+              await core.summary.addHeading("BugDNA publication").addRaw(`${result.status}: ${result.operation || result.reason || "complete"}. Team history: ${ingestionText}.`).write();
             } catch (error) {
               await core.summary.addHeading("BugDNA publication").addRaw(`failed: ${String(error.message || error).replace(/[\r\n]/g, " ")}`).write();
               core.setFailed("BugDNA report could not be safely published.");

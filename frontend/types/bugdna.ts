@@ -23,6 +23,34 @@ export interface Project {
   updated_at: string;
 }
 
+export interface PullRequestReview {
+  id: string;
+  project_id: string;
+  repository: string;
+  pull_request_number: number;
+  schema_version: string;
+  base_sha: string;
+  head_sha: string;
+  previous_head_sha: string | null;
+  analysis_status: string;
+  publication_status: string;
+  summary: {
+    new: number;
+    pre_existing: number;
+    fixed_by_pr: number;
+    needs_review: number;
+    fixed_since_previous_review: number;
+  };
+  created_at: string;
+  report?: Record<string, unknown>;
+}
+
+export interface CIReviewToken {
+  project_id: string;
+  token: string;
+  created_at: string;
+}
+
 export interface DashboardSummary {
   total_projects: number;
   total_scans: number;

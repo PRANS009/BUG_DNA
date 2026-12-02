@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -47,6 +48,11 @@ class User(Base):
 
 class Project(Base):
     __tablename__ = "projects"
+    __table_args__ = (
+        UniqueConstraint(
+            "ci_review_token_hash", name="uq_projects_ci_review_token_hash"
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
     owner_id: Mapped[str] = mapped_column(
@@ -59,6 +65,9 @@ class Project(Base):
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     local_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     repo_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    ci_review_token_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow
     )
@@ -71,6 +80,9 @@ class Project(Base):
         back_populates="project", cascade="all, delete-orphan", uselist=False
     )
     scans: Mapped[list["ScanSession"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+    pull_request_reviews: Mapped[list["PullRequestReview"]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
     fingerprints: Mapped[list["BugFingerprint"]] = relationship(
@@ -138,6 +150,48 @@ class ScanSession(Base):
     dependency_graph: Mapped["DependencyGraphRecord | None"] = relationship(
         back_populates="scan", cascade="all, delete-orphan", uselist=False
     )
+
+
+class PullRequestReview(Base):
+    """Durable, revision-bound summary and report for an analyzed pull request."""
+
+    __tablename__ = "pull_request_reviews"
+    __table_args__ = (
+        Index("ix_pr_reviews_project_created", "project_id", "created_at"),
+        UniqueConstraint(
+            "project_id",
+            "pull_request_number",
+            "head_sha",
+            "analyzer_config_hash",
+            name="uq_pr_review_project_pr_head_config",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    project_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    repository: Mapped[str] = mapped_column(String(256), nullable=False)
+    pull_request_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    schema_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    base_sha: Mapped[str] = mapped_column(String(128), nullable=False)
+    head_sha: Mapped[str] = mapped_column(String(128), nullable=False)
+    previous_head_sha: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    analyzer_config_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    analysis_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    summary_json: Mapped[str] = mapped_column(Text, nullable=False)
+    report_json: Mapped[str] = mapped_column(Text, nullable=False)
+    publication_status: Mapped[str] = mapped_column(
+        String(32), default="preview", server_default="preview", nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )
+
+    project: Mapped["Project"] = relationship(back_populates="pull_request_reviews")
 
 
 class ScanFile(Base):

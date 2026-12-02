@@ -4,7 +4,7 @@ import { use, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { SeverityBadge } from "@/components/SeverityBadge";
 import { api } from "@/lib/api";
-import type { Project, SavedFinding, SavedScan } from "@/types/bugdna";
+import type { CIReviewToken, Project, PullRequestReview, SavedFinding, SavedScan } from "@/types/bugdna";
 import type { ComparisonState, ScanComparison, ScanComparisonRow, TriageRecord, TriageStatus } from "@/types/bugdna";
 
 export default function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
@@ -29,6 +29,13 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
   const [triage, setTriage] = useState<TriageRecord | null>(null);
   const [triageStatus, setTriageStatus] = useState<TriageStatus>("open");
   const [triageNote, setTriageNote] = useState("");
+  const [prReviews, setPrReviews] = useState<PullRequestReview[]>([]);
+  const [prReviewsError, setPrReviewsError] = useState("");
+  const [reviewDetail, setReviewDetail] = useState<PullRequestReview | null>(null);
+  const [reviewDetailBusy, setReviewDetailBusy] = useState(false);
+  const [ciToken, setCiToken] = useState<CIReviewToken | null>(null);
+  const [tokenBusy, setTokenBusy] = useState(false);
+  const [tokenMessage, setTokenMessage] = useState("");
   useEffect(() => {
     let active = true;
     Promise.all([api.project(id), api.projectScans(id)]).then(([p, scans]) => {
@@ -40,6 +47,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
         setBaselineId(scans[1]?.id ?? "");
       }
     }).catch(e => { if (active) setError(e.message); });
+    api.projectReviews(id).then(reviews => { if (active) setPrReviews(reviews); }).catch(e => { if (active) setPrReviewsError(e.message); });
     return () => { active = false; };
   }, [id]);
 
@@ -97,6 +105,45 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
     }
   }
 
+  async function createCIToken() {
+    setTokenBusy(true);
+    setTokenMessage("");
+    try {
+      setCiToken(await api.projectReviewToken(id));
+      setTokenMessage("Copy this token to the GitHub repository secret BUGDNA_INGEST_TOKEN. It is shown only once.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not create the CI token");
+    } finally {
+      setTokenBusy(false);
+    }
+  }
+
+  async function revokeCIToken() {
+    setTokenBusy(true);
+    setTokenMessage("");
+    try {
+      await api.revokeProjectReviewToken(id);
+      setCiToken(null);
+      setTokenMessage("The previous CI token has been revoked.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not revoke the CI token");
+    } finally {
+      setTokenBusy(false);
+    }
+  }
+
+  async function openReview(reviewId: string) {
+    setReviewDetailBusy(true);
+    setReviewDetail(null);
+    try {
+      setReviewDetail(await api.projectReview(id, reviewId));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load the PR review");
+    } finally {
+      setReviewDetailBusy(false);
+    }
+  }
+
   const current = history.find(s => s.id === selected);
   return (
     <AppShell title={project?.name ?? "Project"} subtitle={project?.description}>
@@ -108,6 +155,17 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
             {busy ? "Scanning…" : "Scan project"}
           </button>
         </div>
+        <section className="space-y-4 rounded-xl border border-slate-800 bg-[#121A2B] p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-xl font-semibold">Pull request reviews</h2><p className="mt-1 text-sm text-slate-400">Revision-bound CI reports ingested for this project. Reports include findings and coverage, not repository source files.</p></div>
+            <div className="flex gap-2">{ciToken ? <button onClick={revokeCIToken} disabled={tokenBusy} className="rounded border border-red-900 px-3 py-2 text-sm text-red-200 disabled:opacity-50">Revoke CI token</button> : <button onClick={createCIToken} disabled={tokenBusy || !project.repo_url} className="rounded border border-violet-700 px-3 py-2 text-sm disabled:opacity-50">{tokenBusy ? "Working…" : "Create or rotate CI token"}</button>}</div>
+          </div>
+          {!project.repo_url && <p className="text-sm text-amber-300">Add this project's GitHub repository URL before configuring CI report ingestion.</p>}
+          {ciToken && <div className="space-y-2 rounded-lg border border-violet-900 bg-[#0B1020] p-3"><p className="text-sm text-amber-200">{tokenMessage}</p><code className="block break-all rounded bg-slate-900 p-2 text-xs">{ciToken.token}</code><p className="text-xs text-slate-400">Add the secret and set the repository variable BUGDNA_API_URL to your BugDNA backend's HTTPS base URL. Reports upload only when both are configured in the workflow.</p><button onClick={() => navigator.clipboard.writeText(ciToken.token).then(() => setTokenMessage("Token copied. Save it as BUGDNA_INGEST_TOKEN; it will not be shown again after this page closes."))} className="rounded bg-slate-800 px-3 py-1.5 text-sm">Copy token</button></div>}
+          {tokenMessage && !ciToken && <p role="status" className="text-sm text-slate-300">{tokenMessage}</p>}
+          {prReviewsError ? <p role="status" className="text-sm text-amber-300">PR review history is unavailable: {prReviewsError}. Apply the latest database migration to enable it.</p> : prReviews.length === 0 ? <p className="text-sm text-slate-400">No CI review reports have been ingested yet. Configure the reusable Action to opt in to shared history.</p> : <div className="space-y-2">{prReviews.map(review => <div key={review.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 p-3"><div><p className="font-medium">PR #{review.pull_request_number} · {review.analysis_status} · comment {review.publication_status}</p><p className="font-mono text-xs text-slate-400">{review.repository} · {review.head_sha.slice(0, 12)} · {new Date(review.created_at).toLocaleString()}</p><p className="mt-1 text-xs text-slate-300">{review.summary.new} new · {review.summary.fixed_by_pr} fixed by PR · {review.summary.needs_review} needs review · {review.summary.fixed_since_previous_review} fixed since prior push</p></div><button onClick={() => openReview(review.id)} className="rounded border border-cyan-900 px-3 py-1.5 text-sm text-cyan-100">Open report</button></div>)}</div>}
+          {reviewDetailBusy && <p role="status" className="text-sm">Loading report…</p>}
+          {reviewDetail?.report && <div className="space-y-2 rounded-lg border border-cyan-900 bg-[#0B1020] p-3"><div className="flex justify-between"><h3 className="font-medium">PR #{reviewDetail.pull_request_number} full report</h3><button onClick={() => setReviewDetail(null)} aria-label="Close PR review">×</button></div><p className="text-xs text-slate-400">Base {reviewDetail.base_sha.slice(0, 12)} → head {reviewDetail.head_sha.slice(0, 12)} · {reviewDetail.analysis_status}</p>{Array.isArray(reviewDetail.report.findings) && reviewDetail.report.findings.length ? <ul className="space-y-2">{(reviewDetail.report.findings as Array<{state: string; severity: string; rule_id: string; path: string; line: number | null; title: string; explanation: string}>).filter(item => item.state === "new" || item.state === "needs_review").map((finding, index) => <li key={`${finding.rule_id}-${finding.path}-${index}`} className="rounded border border-slate-800 p-2 text-sm"><p><strong>{finding.severity} · {finding.rule_id}</strong> · <code>{finding.path}{finding.line ? `:${finding.line}` : ""}</code> · {finding.state.replaceAll("_", " ")}</p><p className="text-slate-300">{finding.title} — {finding.explanation}</p></li>)}</ul> : <p className="text-sm text-slate-400">This report has no actionable new findings. Open the downloadable artifact for the complete revision evidence.</p>}</div>}
+        </section>
         <button onClick={() => setCompareOpen(value => !value)} disabled={history.length < 2} className="rounded-lg border border-cyan-800 px-4 py-2 text-cyan-200 disabled:opacity-40">
           {compareOpen ? "Hide comparison" : "Compare scans"}
         </button>

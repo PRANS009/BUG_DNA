@@ -2,6 +2,8 @@
 
 Updated: 2026-12-02
 
+Current delivery commit `6b2e657920b8278468856e8194bd1f8c45066f96` was pushed to `origin/main`. GitHub Actions run status could not be queried because the GitHub CLI is not installed; no live PR or comment publication was observed.
+
 ## Day 1 baseline
 
 Repository was clean on `main` at `eb76988` before this implementation pass. The checkout already contained the FastAPI/Next.js application, AST scanner and rules, persisted scan comparison/triage, migrations, auth and API tests. The existing GitHub service did not fetch PR revisions: its analysis accepted caller-supplied changed-file contents, preview state was in memory, and publication returned `approved_dry_run`. No real GitHub PR publication path was present.

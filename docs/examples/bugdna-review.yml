@@ -37,8 +37,8 @@ jobs:
             core.setOutput("previous_head", index > 0 ? commits[index - 1].sha : "");
 
       - id: bugdna
-        # Replace the placeholder with the full commit SHA of the reviewed BugDNA Action.
-        uses: PRANS009/BUG_DNA/.github/actions/review@PINNED_FULL_COMMIT_SHA
+        # Pinned to the verified action implementation; update deliberately when upgrading.
+        uses: PRANS009/BUG_DNA/.github/actions/review@6b2e657920b8278468856e8194bd1f8c45066f96
         with:
           base: ${{ github.event.pull_request.base.sha }}
           head: ${{ github.event.pull_request.head.sha }}

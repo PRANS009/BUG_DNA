@@ -1,0 +1,75 @@
+name: BugDNA Python PR review
+description: Compare Python findings at a pull request base and exact head revision.
+inputs:
+  base:
+    description: Target branch or commit used to calculate the merge base.
+    required: true
+  head:
+    description: Exact pull request head commit SHA.
+    required: true
+  previous-head:
+    description: Earlier pull request head SHA for fixed-since-previous evidence.
+    required: false
+  pull-request-number:
+    description: Pull request number included in the report.
+    required: false
+  python-version:
+    description: Python runtime for the static analyzer.
+    required: false
+    default: "3.11"
+outputs:
+  status:
+    description: completed, partial, or no_applicable_files
+    value: ${{ steps.review.outputs.status }}
+  markdown-path:
+    description: Path to reviewer-friendly Markdown output.
+    value: ${{ steps.review.outputs.markdown_path }}
+  json-path:
+    description: Path to the full versioned JSON report.
+    value: ${{ steps.review.outputs.json_path }}
+  cli-exit-code:
+    description: 0 for complete, 1 for partial, or 2 for rejected analysis.
+    value: ${{ steps.review.outputs.cli_exit_code }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install BugDNA runtime
+      shell: bash
+      run: python -m pip install 'pydantic==2.13.4' 'ruff==0.17.6'
+    - name: Analyze exact Git revisions
+      id: review
+      shell: bash
+      env:
+        BUGDNA_BASE: ${{ inputs.base }}
+        BUGDNA_HEAD: ${{ inputs.head }}
+        BUGDNA_PREVIOUS_HEAD: ${{ inputs.previous-head }}
+        BUGDNA_PR_NUMBER: ${{ inputs.pull-request-number }}
+        BUGDNA_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        report="$RUNNER_TEMP/bugdna-review.json"
+        markdown="$RUNNER_TEMP/bugdna-review.md"
+        args=(review --repo "$GITHUB_WORKSPACE" --base "$BUGDNA_BASE" --head "$BUGDNA_HEAD" --format markdown --output "$markdown" --json-output "$report")
+        if [ -n "$BUGDNA_PREVIOUS_HEAD" ]; then
+          args+=(--previous-head "$BUGDNA_PREVIOUS_HEAD")
+        fi
+        if [ -n "$BUGDNA_PR_NUMBER" ]; then
+          args+=(--pr-number "$BUGDNA_PR_NUMBER")
+        fi
+        export PYTHONPATH="$BUGDNA_ACTION_PATH/../../../backend${PYTHONPATH:+:$PYTHONPATH}"
+        set +e
+        python -m app.cli "${args[@]}"
+        result=$?
+        set -e
+        if [ "$result" -gt 1 ]; then
+          exit "$result"
+        fi
+        status=$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["status"])' "$report")
+        {
+          echo "status=$status"
+          echo "markdown_path=$markdown"
+          echo "json_path=$report"
+          echo "cli_exit_code=$result"
+        } >> "$GITHUB_OUTPUT"

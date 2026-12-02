@@ -1,0 +1,59 @@
+name: BugDNA PR review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: bugdna-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - id: revisions
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const commits = await github.paginate(github.rest.pulls.listCommits, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number,
+              per_page: 100,
+            });
+            const head = context.payload.pull_request.head.sha;
+            const index = commits.findIndex((item) => item.sha === head);
+            core.setOutput("previous_head", index > 0 ? commits[index - 1].sha : "");
+
+      - id: bugdna
+        # Replace the placeholder with the full commit SHA of the reviewed BugDNA Action.
+        uses: PRANS009/BUG_DNA/.github/actions/review@PINNED_FULL_COMMIT_SHA
+        with:
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+          previous-head: ${{ steps.revisions.outputs.previous_head }}
+          pull-request-number: ${{ github.event.pull_request.number }}
+
+      - if: always() && steps.bugdna.outcome == 'success'
+        env:
+          REPORT_MARKDOWN: ${{ steps.bugdna.outputs.markdown-path }}
+        run: cat "$REPORT_MARKDOWN" >> "$GITHUB_STEP_SUMMARY"
+
+      - if: always() && steps.bugdna.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bugdna-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: ${{ steps.bugdna.outputs.json-path }}
+          if-no-files-found: error
+          retention-days: 14

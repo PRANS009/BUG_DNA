@@ -11,6 +11,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.intelligence.comparison import (
+    COMPARISON_STATES,
+    ScanCoverage,
+    compare_occurrences,
+)
 from app.intelligence.dependencies import analyze_dependencies
 from app.intelligence.root_cause import explain
 from app.models.db import (
@@ -301,10 +306,6 @@ def list_project_scans(
     ]
 
 
-COMPARISON_STATES = {"new", "still_present", "resolved", "needs_review"}
-TRIAGE_STATES = {"open", "investigating", "accepted_risk", "false_positive"}
-
-
 def _analysis_config(scan: ScanSession) -> dict | None:
     if not scan.analysis_config_json:
         return None
@@ -313,37 +314,6 @@ def _analysis_config(scan: ScanSession) -> dict | None:
         return value if isinstance(value, dict) else None
     except (TypeError, json.JSONDecodeError):
         return None
-
-
-def _finding_key(finding: BugFinding):
-    return finding.path, finding.exact_fingerprint, finding.enclosing
-
-
-def _coverage(
-    scan: ScanSession,
-    finding: BugFinding,
-    files: dict[str, ScanFile],
-    config: dict | None,
-):
-    if config is None:
-        return False, "This scan predates stored analyzer coverage metadata."
-    disabled = set(config.get("disabled_rules", []))
-    if finding.rule_id in disabled:
-        return False, f"Rule {finding.rule_id} was disabled in this scan."
-    file = files.get(finding.path)
-    if file is not None:
-        if file.status != "parsed":
-            return (
-                False,
-                f"{finding.path} was {file.status} and could not provide rule coverage.",
-            )
-        return True, f"{finding.path} was parsed and {finding.rule_id} was enabled."
-    if scan.complete:
-        return (
-            True,
-            f"The scan completed and {finding.path} was not present in its discovered source tree.",
-        )
-    return False, f"{finding.path} is absent from a partial scan; coverage is unknown."
 
 
 def _triage_payload(db: Session, finding: BugFinding):
@@ -429,146 +399,61 @@ def compare_project_scans(
         select(BugFinding).where(BugFinding.scan_id == current.id)
     ).all()
     old_files = {
-        f.path: f
+        f.path: f.status
         for f in db.scalars(
             select(ScanFile).where(ScanFile.scan_id == baseline.id)
         ).all()
     }
     new_files = {
-        f.path: f
+        f.path: f.status
         for f in db.scalars(
             select(ScanFile).where(ScanFile.scan_id == current.id)
         ).all()
     }
     old_config, new_config = _analysis_config(baseline), _analysis_config(current)
-    configs_equal = bool(
-        old_config is not None and new_config is not None and old_config == new_config
+    decisions = compare_occurrences(
+        old_rows,
+        new_rows,
+        ScanCoverage(baseline.complete, old_files, old_config),
+        ScanCoverage(current.complete, new_files, new_config),
     )
-    groups_old, groups_new = {}, {}
-    for item in old_rows:
-        groups_old.setdefault(_finding_key(item), []).append(item)
-    for item in new_rows:
-        groups_new.setdefault(_finding_key(item), []).append(item)
     entries = []
-
-    def make_entry(state_value, earlier, present, reason, allow_triage=True):
+    for decision in decisions:
+        earlier, present = decision.baseline, decision.current
         selected = present or earlier
-        return {
-            "id": selected.id,
-            "state": state_value,
-            "severity": selected.severity,
-            "rule_id": selected.rule_id,
-            "title": selected.title,
-            "path": selected.path,
-            "symbol": selected.enclosing,
-            "baseline": None
-            if earlier is None
-            else {
-                "finding_id": earlier.id,
-                "path": earlier.path,
-                "line": earlier.line,
-                "end_line": earlier.end_line,
-                "evidence": earlier.evidence,
-            },
-            "current": None
-            if present is None
-            else {
-                "finding_id": present.id,
-                "path": present.path,
-                "line": present.line,
-                "end_line": present.end_line,
-                "evidence": present.evidence,
-            },
-            "explanation": reason,
-            "triage": _triage_payload(db, present or earlier) if allow_triage else None,
-        }
-
-    all_keys = set(groups_old) | set(groups_new)
-    for key in sorted(all_keys, key=lambda k: (k[0], k[2] or "", k[1])):
-        before, after = groups_old.get(key, []), groups_new.get(key, [])
-        if before and after and len(before) == len(after) == 1:
-            a, b = before[0], after[0]
-            config_note = (
-                " Analyzer configuration differs, but this exact stored fingerprint still matches directly."
-                if old_config is not None
-                and new_config is not None
-                and not configs_equal
-                else ""
-            )
-            entries.append(
-                make_entry(
-                    "still_present",
-                    a,
-                    b,
-                    "The versioned BugDNA fingerprint, file and enclosing symbol match one-to-one. Line numbers may move without changing the match."
-                    + config_note,
-                )
-            )
-            continue
-        if before and after:
-            for item in before:
-                entries.append(
-                    make_entry(
-                        "needs_review",
-                        item,
-                        None,
-                        "Multiple identical occurrences make the historical pairing ambiguous; no occurrence was merged.",
-                        allow_triage=False,
-                    )
-                )
-            for item in after:
-                entries.append(
-                    make_entry(
-                        "needs_review",
-                        None,
-                        item,
-                        "Multiple identical occurrences make the historical pairing ambiguous; no occurrence was merged.",
-                        allow_triage=False,
-                    )
-                )
-            continue
-        if before:
-            for item in before:
-                covered, reason = _coverage(current, item, new_files, new_config)
-                if (
-                    old_config is not None
-                    and new_config is not None
-                    and not configs_equal
-                ):
-                    covered, reason = (
-                        False,
-                        "Analyzer configuration or version differs between scans; absence cannot safely prove resolution.",
-                    )
-                entries.append(
-                    make_entry(
-                        "resolved" if covered else "needs_review",
-                        item,
-                        None,
-                        ("No matching occurrence was found. " if covered else "")
-                        + reason,
-                    )
-                )
-        else:
-            for item in after:
-                covered, reason = _coverage(baseline, item, old_files, old_config)
-                if (
-                    old_config is not None
-                    and new_config is not None
-                    and not configs_equal
-                ):
-                    covered, reason = (
-                        False,
-                        "Analyzer configuration or version differs between scans; the baseline cannot safely establish novelty.",
-                    )
-                entries.append(
-                    make_entry(
-                        "new" if covered else "needs_review",
-                        None,
-                        item,
-                        ("No earlier occurrence was found. " if covered else "")
-                        + reason,
-                    )
-                )
+        entries.append(
+            {
+                "id": selected.id,
+                "state": decision.state,
+                "severity": selected.severity,
+                "rule_id": selected.rule_id,
+                "title": selected.title,
+                "path": selected.path,
+                "symbol": selected.enclosing,
+                "baseline": None
+                if earlier is None
+                else {
+                    "finding_id": earlier.id,
+                    "path": earlier.path,
+                    "line": earlier.line,
+                    "end_line": earlier.end_line,
+                    "evidence": earlier.evidence,
+                },
+                "current": None
+                if present is None
+                else {
+                    "finding_id": present.id,
+                    "path": present.path,
+                    "line": present.line,
+                    "end_line": present.end_line,
+                    "evidence": present.evidence,
+                },
+                "explanation": decision.explanation,
+                "triage": (
+                    None if decision.ambiguous else _triage_payload(db, selected)
+                ),
+            }
+        )
 
     counts = Counter(entry["state"] for entry in entries)
     if state and state not in COMPARISON_STATES:

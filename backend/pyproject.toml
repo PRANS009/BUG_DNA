@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bugdna-ai"
+version = "0.2.0"
+description = "Local Python code intelligence and pull request review"
+requires-python = ">=3.11"
+dependencies = [
+  "pydantic>=2.13,<3",
+  "ruff>=0.17,<1",
+]
+
+[project.scripts]
+bugdna = "app.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["app*"]

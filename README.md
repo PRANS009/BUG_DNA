@@ -77,6 +77,46 @@ AI is disabled by default. To use an existing local Ollama service, set AI_ENABL
 
 For a reproducible HTTP adapter check, run `.venv/bin/python scripts/check_ollama_transport.py` from the project root. This starts an ephemeral local test server with synthetic responses. Current phase-by-phase acceptance evidence and outstanding work are in [PHASE_STATUS.md](PHASE_STATUS.md).
 
+## Local pull request review
+
+BugDNA can compare exact Git revisions locally without checking out either revision or changing a dirty worktree. The CLI and the GitHub Actions workflow use the same scanner, rules, fingerprints and coverage-aware comparison engine. No AI, database, GitHub credential or installation of the reviewed project's dependencies is needed.
+
+Install the CLI from the repository root after creating the normal environment:
+
+```sh
+python -m pip install -r backend/requirements-dev.txt
+python -m pip install ./backend
+bugdna review --repo . --base origin/main --head HEAD --format markdown
+```
+
+`--base` is the target branch/revision; BugDNA finds its merge base with `--head`. Use the exact PR head SHA for a review. Formats are `text`, `markdown` and versioned `json`; `--json-output report.json` writes full evidence alongside another output format. Exit codes: `0` complete review, `1` partial review (report still produced; inspect coverage), and `2` rejected request such as an unavailable revision or invalid configuration.
+
+### Recreate the order-processing demo
+
+This makes a disposable local Git repository. It never overwrites a non-empty destination:
+
+```sh
+DEMO_DIR="$(mktemp -d)"
+rmdir "$DEMO_DIR"
+python scripts/create_pr_demo.py "$DEMO_DIR"
+bugdna review --repo "$DEMO_DIR" --base main --head demo/pr-before-fix --format markdown
+bugdna review --repo "$DEMO_DIR" --base main --head feature/order-discount \
+  --previous-head demo/pr-before-fix --format markdown
+bugdna review --repo "$DEMO_DIR" --base main --head demo/incomplete --format markdown
+```
+
+The first report identifies one new mutable-default finding. The follow-up compares the PR base and the prior PR head separately: the finding remains absent versus base and is explicitly **fixed since previous review**. The incomplete branch retains that earlier finding as **Needs review** because `legacy.py` could not be parsed, while still identifying the separate new finding in `orders.py`. The final command intentionally exits `1` for partial coverage. The fixture script prints all revisions and can recreate these reports deterministically.
+
+The JSON report also records changed paths and Git-detected renames. A renamed file preserves a finding match only when fingerprint and symbol context match one-to-one; ambiguous occurrences remain Needs review. A documentation-only change returns `no_applicable_files`, distinct from a failed or partial Python analysis.
+
+### GitHub Actions review
+
+The reusable composite action lives at [`.github/actions/review`](.github/actions/review/action.yml). [The example workflow](docs/examples/bugdna-review.yml) shows how an agency can pin it to a full commit SHA in a client repository. Replace `PINNED_FULL_COMMIT_SHA` with the audited BugDNA commit after it is available remotely. The action runs the same local CLI and scanner against exact target/head SHAs, finds the merge base, and optionally compares the previous PR head. It does not install or execute PR project dependencies or tests. The job summary and 14-day JSON artifact work with read-only `contents` and `pull-requests` permissions.
+
+For a persistent same-repository comment, also install [the publisher workflow](.github/workflows/bugdna-comment.yml) and [its trusted renderer](.github/scripts/publish_pr_comment.cjs) on the client's default branch. The publisher uses a separate `workflow_run` job, checks the current PR head before writing, and updates only a comment authored by `github-actions[bot]` with BugDNA's marker. It skips fork PRs, which retain the read-only summary and artifact. Its job needs `actions: read`, `issues: write` and `pull-requests: write`; the analysis job remains read-only. This workflow has not been executed against a live GitHub repository from this checkout.
+
+GitHub-hosted runner minutes, artifact retention and API rate limits depend on the repository's GitHub plan and usage. The two workflows and publisher code are prepared for an authorized pilot, but enabling them in a client repository and publishing a comment are external actions that have not occurred.
+
 ## Project workflow
 
 Register, open **Projects**, create a project with an authorized local path, select its name and choose **Scan project**. The project page shows persisted scans and paginated findings. Refresh the page or restart the backend to revisit history. The standalone **Code Scanner** uses temporary reports and offers local AI assistance, patch review and regression-test proposals for individual findings. Use a private writable copy when exercising patch workflows.

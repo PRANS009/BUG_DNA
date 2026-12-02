@@ -1,0 +1,65 @@
+name: BugDNA PR review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# Advisory review: no repository write permission and no customer secrets.
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: bugdna-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out exact pull request head and history
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Find previous pull request revision
+        id: revisions
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const commits = await github.paginate(github.rest.pulls.listCommits, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number,
+              per_page: 100,
+            });
+            const head = context.payload.pull_request.head.sha;
+            const index = commits.findIndex((item) => item.sha === head);
+            core.setOutput("previous_head", index > 0 ? commits[index - 1].sha : "");
+
+      - name: Analyze pull request revisions
+        id: review
+        uses: ./.github/actions/review
+        with:
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+          previous-head: ${{ steps.revisions.outputs.previous_head }}
+          pull-request-number: ${{ github.event.pull_request.number }}
+
+      - name: Add reviewer summary
+        if: always() && steps.review.outcome == 'success'
+        env:
+          REPORT_MARKDOWN: ${{ steps.review.outputs.markdown-path }}
+        run: cat "$REPORT_MARKDOWN" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload full JSON evidence
+        if: always() && steps.review.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bugdna-pr-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+          path: ${{ steps.review.outputs.json-path }}
+          if-no-files-found: error
+          retention-days: 14

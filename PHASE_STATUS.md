@@ -1,70 +1,71 @@
-# BugDNA AI development status
+# BugDNA AI pilot delivery status
 
-Repository inspection found completed foundations through AI assistance. Local git metadata is not present. Existing code was retained and extended.
+Updated: 2026-12-02
 
-| Phase | Status |
-| --- | --- |
-| 1 · Project foundation | Completed |
-| 2 · AST scanner | Completed |
-| 3 · Detection engine | Completed |
-| 4 · Fingerprinting | Completed |
-| 5 · Root cause | Completed |
-| 6 · Optional AI | Verification pending |
-| 7 · Fix generation | Completed |
-| 8 · Regression tests | Verification pending |
-| 9 · Dependency analysis | Completed |
-| 10 · Persistence | Verification pending |
-| 11 · Frontend dashboard | Verification pending |
-| 12 · System integration | Verification pending |
-| 13 · GitHub PR Guardian | Verification pending |
-| 14 · Security and quality | Verification pending |
-| 15 · Deployment and documentation | Verification pending |
+## Day 1 baseline
 
-## Scan comparison and triage delivery
+Repository was clean on `main` at `eb76988` before this implementation pass. The checkout already contained the FastAPI/Next.js application, AST scanner and rules, persisted scan comparison/triage, migrations, auth and API tests. The existing GitHub service did not fetch PR revisions: its analysis accepted caller-supplied changed-file contents, preview state was in memory, and publication returned `approved_dry_run`. No real GitHub PR publication path was present.
 
-Status: Completed and verified as a focused workflow enhancement to persistent scan history (this does not mark later roadmap phases complete).
+Observed baseline checks before changes:
 
-- Added persisted analyzer-configuration snapshots and a deterministic SHA-256 source revision for new saved scans.
-- Added a project-owned comparison endpoint with selectable same-project scans, one-to-one fingerprint/symbol matching, coverage-aware New/Still present/Resolved/Needs review decisions, explanations, filters, pagination, and unfiltered summary counts.
-- Partial or failed file coverage, disabled rules, changed analyzer configuration, missing historical metadata, and duplicate fingerprints avoid unsupported resolution/novelty claims.
-- Added current triage state and append-only triage history with actor, previous status, note and timestamp. Triage writes enforce project ownership and reject ambiguous occurrences.
-- Added comparison controls, counts, filters, location/evidence detail and triage history to the existing project details page.
-- Added migration `9c4e7a2b1d30`; made the existing revocation migration tolerant of local databases where `create_all` had already created its table.
-- Added an API-driven two-scan test covering moved lines, corrected finding, new finding, parse-failure coverage, triage persistence, duplicate identities, legacy metadata and cross-project access.
+- Backend `ruff check app tests`: passed.
+- Backend `pytest -q`: 97 passed, one Starlette/httpx deprecation warning.
+- Alembic current version: `9c4e7a2b1d30`; schema check found no pending operations.
+- Frontend initially failed typecheck/build because stale duplicate generated `.next/types/* 2.ts` files were in the local generated directory. Removing those generated artifacts restored typecheck and production build; frontend tests passed (3).
+- No Docker daemon, PostgreSQL service, Ollama executable, live GitHub test repository or credentials were available for live integration checks.
 
-Verification on 2026-11-30:
+## Ordered delivery milestones
 
-- `cd backend && ../.venv/bin/python -m alembic upgrade head`: passed against the existing local SQLite database (which had a pre-created revocation table).
-- Fresh SQLite upgrade and Alembic schema check passed; upgrade/check also passed for a database whose tables were pre-created by the current ORM before its version row advanced.
-- `cd backend && ../.venv/bin/python -m pytest -q`: 97 passed, 0 failed; one Starlette/httpx deprecation warning.
-- `cd backend && ../.venv/bin/ruff check app tests`: passed.
-- `cd frontend && npm run typecheck && npm test && npm run build`: typecheck passed, 3 frontend tests passed, production build succeeded.
-- Two-scan API demo: 1 New, 1 Still present, 1 Resolved, 1 Needs review; the moved finding line was matched and triage survived a new client/database session.
-- Local UI and API processes were responsive at `http://127.0.0.1:3000` and `http://127.0.0.1:8000/health` during verification.
+| Day | Milestone | Status | Evidence / blocker |
+| --- | --- | --- | --- |
+| 1 | Establish baseline | Completed | Baseline commands and pre-existing integration limits recorded above. |
+| 2 | Reproducible order-processing Git demo | Completed | `scripts/create_pr_demo.py`; real fixture created at `/tmp/bugdna-pr-demo`. |
+| 3 | PR comparison contract | Completed | `bugdna.pr-review.v1` includes repo, PR, target/base/head/previous SHAs, analyzer settings, coverage and counts. |
+| 4 | Local Git revision analysis | Completed | Reads Git tree/blob objects; dirty worktree test confirms source/status unchanged. CLI installed and callable as `bugdna`. |
+| 5 | Coverage and matching | Completed | Shared one-to-one comparator; moved lines and exact-context Git renames match; duplicate fingerprints, analyzer coverage, parse errors and docs-only changes have tests. |
+| 6 | Reviewer output | Completed | Text, Markdown and JSON from same report; output escapes repository-controlled text and preserves full JSON evidence. |
+| 7 | Local end-to-end demo | Completed | Initial report: 1 new, 3 pre-existing. Follow-up: 1 fixed since previous review. Incomplete branch: partial, 1 new, 2 pre-existing, 1 needs review. |
+| 8 | CI packaging | Completed | `backend/pyproject.toml` builds/installs a local `bugdna` entry point; Action installs only pinned runtime dependencies. |
+| 9 | Actual PR revisions | Completed | Action supplies exact target/head SHAs and full history; CLI resolves merge base, captures changed paths and exact-context renames, and distinguishes docs-only changes; fixture excludes unrelated target-only finding. |
+| 10 | Useful report delivery | Completed (fixture-tested) | Read-only PR workflow writes a job summary and artifact; isolated publisher workflow creates or updates one bot-owned comment. Four mocked GitHub API tests cover create/update/stale/fork. Live publication remains unverified. |
+| 11 | Permissions and fork PRs | Completed (fixture-tested) | Analysis job has read-only permissions. Separate publisher needs write scope and skips fork PRs. Fork publication behavior is covered with a fixture; no live fork run. |
+| 12 | Retry/overlapping pushes | In progress | Per-PR concurrency cancels superseded runs; publisher rechecks the current head before writing. Stale-run behavior is unit-tested; no real overlapping GitHub run has been observed. |
+| 13 | Repository configuration | Completed | Trusted merge-base `.bugdna.toml` supports include/exclude, disabled rules and bounded limits. Invalid config is rejected and policy changes cannot suppress findings. |
+| 14 | GitHub integration milestone | Verification pending | Local fixtures pass; no authorized test repository or live GitHub publication performed. |
+| 15–30 | Team persistence, product onboarding, evaluation, benchmark, release/pilot | Not started | Must proceed after CI/review-history scope; business validation requires real reviewers and explicit user authorization. |
 
-## Current verification
+## Current implementation
 
-- Backend suite, including original regressions, security tests and comparison/triage tests: 97 passed, zero failed, one Starlette HTTPX deprecation warning. Focused Ruff checks pass. Measured statement coverage of 89 percent is from the prior baseline run.
-- Frontend API client: 3 Node tests passed. Production build and TypeScript checks pass.
-- Alembic initial schema and revocation migration upgraded, checked against metadata, downgraded and upgraded again on temporary SQLite. PostgreSQL migration SQL generation passes.
-- Docker Compose configuration validation passes. A 100-file synthetic AST scan completed in 1.24 seconds with all files parsed.
-- Frontend browser automation is available as scripts/browser_workflow.py and is configured in CI. It could not run locally because Playwright is not installed. Package installation was blocked by offline package metadata and the user's npm cache permissions.
-- Local live-server smoke checks returned frontend HTTP 200 and backend health HTTP 200; OpenAPI exposed the comparison and triage routes. No live PostgreSQL server, Docker daemon, or Ollama executable is available. No deployment or real GitHub API integration was performed.
+- Added `backend/app/intelligence/comparison.py`, a coverage-aware one-to-one matcher shared by saved-scan comparison and local PR review. Ambiguous repeated occurrences remain separate and require review.
+- Added `backend/app/review_engine.py` to resolve revisions, compute merge base, read Python blobs through Git without checkout, apply target-branch config, run existing AST/Ruff detection and fingerprint logic, compare findings, and build versioned reports.
+- Added `backend/app/cli.py` and the `bugdna` package entry point with text, Markdown and JSON output, optional previous-head comparison, and exit codes 0 (complete), 1 (partial report generated), 2 (request rejected).
+- Added `backend/tests/test_review_engine.py` covering merge base, unrelated target changes, moved lines, exact-context renames, docs-only changes, fixed-since-previous, parse failure coverage, duplicate fingerprints, dirty worktree preservation, deterministic reports, policy changes, CLI JSON and unavailable revisions.
+- Added `scripts/create_pr_demo.py` for isolated deterministic demo history.
+- Added `.github/workflows/bugdna-review.yml`: PR open/synchronize/reopen/ready events, exact commits, prior head, read-only permissions, job summary and JSON artifact. It is advisory and does not post a PR comment.
+- Added reusable composite action `.github/actions/review/action.yml` plus `docs/examples/bugdna-review.yml` for client repositories. The action uses the same local CLI and exposes Markdown/JSON report paths and analysis status.
+- Added a separate privileged `workflow_run` publisher `.github/workflows/bugdna-comment.yml`. It checks same-repository/open/current-head status, validates the report schema and size, escapes untrusted report strings, and creates or updates only its own marked bot comment. No PR-controlled source or workflow artifact is executed in that write-enabled job.
+- Added `.github/scripts/publish_pr_comment.cjs` and four Node tests for first comment creation, bot-owned comment updates, stale-head rejection, fork skip and mention neutralization. Added these tests to CI.
+- Updated README with local setup, demo, Action behavior, permission scope and known publication limits.
 
-## Changes in this completion pass
+## Verification evidence for this pass
 
-- Fixed PR analysis to use the actual scanner rule engine. Bound previews and approvals to the authenticated repository connection. Parse failures are returned as errors. Dry-run approval reports comments_published=false. Webhook requests require configured HMAC verification, cap payload size, and tolerate concurrent duplicate delivery.
-- Fixed source patch reads and writes to use authorized directory descriptors, reject non-UTF-8 edits, bind proposals to the scan's source revision, and refuse to overwrite intervening edits during rollback.
-- Reworked regression-test snapshots to include only bounded regular Python files, skip links and hidden secrets, and execute in a read-only, unprivileged, network-disabled container with bounded resources and no host mount. Added a runner image definition.
-- Made account logout revoke the selected JWT, constrained bcrypt input size, require a private explicit production signing key, and avoid database initialization on liveness checks.
-- Made persisted scan fingerprint reconciliation occurrence-aware, preserve ambiguous repeated findings, persist root-cause reports and expose owner-checked finding details and explanations.
-- Added project history and finding pages, responsive mobile navigation, empty dashboard health state, API client tests, browser workflow, Docker packaging, Compose, CI, and security/deployment/troubleshooting documentation.
-- Added scan comparison and developer triage with coverage-aware historical outcomes, persistent review notes, migration support and a two-scan acceptance demo.
+- `cd backend && ../.venv/bin/python -m ruff check app tests`: passed.
+- `cd backend && ../.venv/bin/python -m pytest -q`: 108 passed, zero failed, one Starlette/httpx deprecation warning.
+- `node --test .github/scripts/*.test.cjs`: 4 passed, zero failed.
+- `cd frontend && npm test -- --run`: 3 passed.
+- `cd frontend && npm run typecheck`: passed.
+- `cd frontend && npm run build`: passed.
+- `cd backend && ../.venv/bin/python -m pip install . --no-deps` and `../.venv/bin/bugdna --help`: package build/install and CLI entry point passed.
+- `.github/workflows/bugdna-review.yml`, `.github/workflows/bugdna-comment.yml`, `.github/actions/review/action.yml` and the customer example parsed as YAML. The composite action command was exercised locally against the Git fixture and returned `completed` with 1 new finding. GitHub-hosted workflows have not run.
+- `cd frontend && npm test -- --run`: 3 passed; `npm run typecheck` and `npm run build` passed.
+- Local service smoke check: backend `/health` returned `{"status":"ok"}` and frontend returned HTTP 200 at `http://127.0.0.1:3000`.
+- Fixture reports were generated by the real CLI: intro `completed` with 1 new and 3 pre-existing; fixed head `completed`, with 1 issue fixed since the prior PR review; incomplete head `partial`, one syntax error at `legacy.py:1`, 1 new in `orders.py`, 2 pre-existing and 1 needs review. The incomplete CLI exit code was 1.
+- GitHub Actions YAML was inspected but not executed on GitHub. No live comment publication occurred.
 
-## Remaining limitations and release gates
+## Limitations and next exact task
 
-- Real PostgreSQL service behavior and live Docker runner execution need a host with those services. Runner image construction is defined and CI builds it.
-- Actual Ollama generation and remote GitHub repository fetch/comment publication are not configured. PR analysis accepts authorized repository plus caller-supplied changed files. Publishing remains dry-run only.
-- No hosted safe snapshot ingestion service or hard process isolation for AST parsing exists. The trusted local path interface is disabled in production.
-- Durable approval history, persistent standalone proposals, GitHub OAuth/app flow, full interactive PR page, AI provider status UI, charts, and end-to-end browser execution still need implementation or verification.
-- Docker application and CI workflow builds are configuration checked but not executed locally due to the absent Docker daemon. No deployment occurred.
+- Local Git review is implemented and works with GenAI disabled. It analyzes Python source from commits and does not install project requirements or execute project source.
+- GitHub Actions currently delivers a job summary and downloadable artifact; it does not create/update a durable PR comment. Action runtime and artifact quotas depend on GitHub plan/usage.
+- Existing hosted GitHub routes still do not fetch trusted GitHub revisions or persist PR-review records. The local CLI is the first working integration as selected by the architecture decision.
+- Customer project/user data is not submitted externally by the local review path. No live test repository, credentials, customer interview, pilot, payment, or deployment was used.
+- Next task: run the reusable Action and separate publisher workflow on an authorized test repository to verify artifact transfer and real bot-comment creation/update. Then add durable PR review history and authenticated CI report ingestion for the existing web application. Existing tests cover config drift, renamed files, docs-only PRs, and simulated comment publication; no live GitHub run has occurred.

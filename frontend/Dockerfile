@@ -1,18 +1,19 @@
-FROM node:22-bookworm-slim AS build
+FROM node:22-alpine AS builder
 WORKDIR /app
-COPY package*.json ./
-RUN npm ci --no-audit --no-fund
+COPY package.json package-lock.json ./
+RUN npm ci
 COPY . .
 ARG NEXT_PUBLIC_BACKEND_URL=http://127.0.0.1:8000
-ENV NEXT_PUBLIC_BACKEND_URL=$NEXT_PUBLIC_BACKEND_URL NEXT_TELEMETRY_DISABLED=1
-RUN npm run build && npm prune --omit=dev
+ENV NEXT_PUBLIC_BACKEND_URL=${NEXT_PUBLIC_BACKEND_URL}
+RUN npm run build
 
-FROM node:22-bookworm-slim
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+FROM node:22-alpine AS runner
 WORKDIR /app
-COPY --from=build --chown=node:node /app/.next ./.next
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/package.json .
-USER node
+ENV NODE_ENV=production
+RUN addgroup -S bugdna && adduser -S bugdna -G bugdna
+COPY --from=builder /app/package.json ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/.next ./.next
+USER bugdna
 EXPOSE 3000
-CMD ["npm", "start", "--", "-H", "0.0.0.0"]
+CMD ["npm", "run", "start", "--", "-p", "3000", "-H", "0.0.0.0"]

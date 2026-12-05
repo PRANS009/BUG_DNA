@@ -85,4 +85,8 @@ class Settings(BaseSettings):
             raise ValueError("Production requires an explicit authentication signing key")
         if self.debug and self.app_env == "production":
             raise ValueError("Debug must be disabled in production")
+        if self.app_env == "production" and self.auth_secret_key.startswith(
+            "dev-only-insecure"
+        ):
+            raise ValueError("Configure a unique AUTH_SECRET_KEY in production")
         return self

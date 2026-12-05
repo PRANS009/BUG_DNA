@@ -20,7 +20,10 @@ class Settings(BaseSettings):
     host: str = Field(default="127.0.0.1", min_length=1)
     port: int = Field(default=8000, ge=1, le=65535)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
-    cors_origins: list[AnyHttpUrl] = [AnyHttpUrl("http://localhost:3000")]
+    cors_origins: list[AnyHttpUrl] = [
+        AnyHttpUrl("http://localhost:3000"),
+        AnyHttpUrl("http://127.0.0.1:3000"),
+    ]
 
     scanner_authorized_roots: list[Path] = []
     scanner_max_file_size_bytes: int = Field(default=1048576, gt=0, le=4194304)

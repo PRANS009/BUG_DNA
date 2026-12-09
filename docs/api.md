@@ -8,6 +8,9 @@ FastAPI publishes the typed schema at /openapi.json and the interactive referenc
 | GET | /api/v1/scanner/health | Python AST engine identity |
 | POST | /api/v1/scanner/scan | Scan a configured local directory and return the full report |
 | GET | /api/v1/scanner/scan/{scan_id} | Retrieve a retained report by UUID |
+| GET | /api/v1/dashboard/findings | List deduplicated open BugDNA findings across owned projects (supports `severity`, `project_id`, `limit`, `offset`) |
+| POST | /api/v1/auth/forgot-password | Request a password reset email (rate-limited, identical public response for known and unknown emails) |
+| POST | /api/v1/auth/reset-password | Atomically consume a single-use reset token, update password, and invalidate prior sessions |
 
 The scan body has one required field, project_path. Invalid path inputs return 400, denied access 403, missing inputs or expired reports 404, invalid schemas 422 and exhausted scanner capacity 429. File errors are included with a successful HTTP scan response. Inspect status and complete before using results.
 
@@ -80,3 +83,18 @@ Apply schema changes with `cd backend && ../.venv/bin/python -m alembic upgrade 
 `GET /api/v1/projects/{project_id}/comparison` accepts `baseline_scan_id`, `current_scan_id`, optional `state` (`new`, `still_present`, `resolved`, `needs_review`), `severity`, `path`, `limit` and `offset`. Both scans must belong to the authorized project and baseline must predate current. If scan IDs are omitted, the endpoint selects the latest usable scan and its closest earlier usable scan. The summary counts cover the full comparison before pagination and filters. Each result includes both locations when matched, available evidence and a match/coverage explanation.
 
 `GET /api/v1/findings/{finding_id}/triage` returns the current developer status and event history. `PATCH /api/v1/findings/{finding_id}/triage` accepts `{"status":"investigating","note":"Optional context"}`. Supported statuses are `open`, `investigating`, `accepted_risk` and `false_positive`. Ownership is verified through the finding's project. Ambiguous repeated occurrences return 409 and cannot inherit triage.
+
+## GitHub App Onboarding & Remote PR Analysis
+
+| Method | Path | Authorization | Result |
+| --- | --- | --- | --- |
+| GET | /api/v1/github/status | Public | Reports `webhook_configured`, `app_configured`, `app_slug`, `manage_access_url` |
+| POST | /api/v1/github/oauth/start | User session | Creates single-use DB state bound to `user_id` and returns GitHub `authorize_url` |
+| POST | /api/v1/github/oauth/start-auth | Public | Creates single-use DB state for GitHub sign-up/sign-in and returns `authorize_url` |
+| POST | /api/v1/github/oauth/exchange | Public (one-time code) | Exchanges a single-use `github_exchange` code for a BugDNA JWT session + `next_path` |
+| GET | /api/v1/github/oauth/callback | Single-use OAuth `state` | Exchanges code server-side, creates/signs in or links user, redirects to `/login` or `/github` |
+| GET | /api/v1/github/account | User session | Returns `{connected, github_username, installation_id, manage_access_url}` |
+| DELETE | /api/v1/github/account | User session | Disconnects the stored GitHub OAuth account for the caller |
+| GET | /api/v1/github/app/repositories | User session | Lists repositories accessible to both the GitHub user and App installation |
+| GET | /api/v1/github/repos/{owner}/{repo}/pulls | User session | Lists open PRs for an authorized repository |
+| POST | /api/v1/github/pr/analyze-remote | User session | Fetches changed Python files for `{repo_full_name, pr_number}` and returns a preview review (`comments_published=false`) |

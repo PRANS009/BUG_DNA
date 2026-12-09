@@ -9,6 +9,11 @@ class ScanRequest(BaseModel):
     project_path: str = Field(min_length=1, max_length=4096)
 
 
+class SnippetScanRequest(BaseModel):
+    filename: str = Field(default="collect.py", min_length=1, max_length=128)
+    code: str = Field(min_length=1, max_length=32768)
+
+
 class ScannerHealthResponse(BaseModel):
     status: Literal["ok"] = "ok"
     engine: Literal["python-ast"] = "python-ast"

@@ -11,6 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app.ai.service import AIService
 from app.api.routes import (
     auth,
+    bug_memory,
     dashboard,
     dependencies,
     findings,
@@ -26,8 +27,11 @@ from app.api.routes import (
 from app.core.config import Settings
 from app.database.session import create_db_engine, create_session_factory, init_db
 from app.scanner.exceptions import ProjectError
+from app.services.bug_memory_service import BugMemoryService
+from app.services.fix_pr_service import FixPRService
 from app.services.fix_service import FixService
 from app.services.github_service import GitHubService
+from app.services.mail_service import MailService
 from app.services.scan_service import ScanService
 from app.services.test_service import TestService
 
@@ -94,10 +98,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     service.state.db_engine = engine
     service.state.db_session_factory = database_session
     service.state.ai = AIService(config)
+    service.state.mail = MailService(config)
     service.state.scanner = ScanService(config)
     service.state.fixes = FixService(config, service.state.scanner)
     service.state.tests = TestService(config, service.state.scanner)
     service.state.github = GitHubService(config)
+    service.state.bug_memory = BugMemoryService(config)
+    service.state.fix_pr = FixPRService(config)
     service.include_router(auth.router, prefix=config.api_v1_prefix)
     service.include_router(projects.router, prefix=config.api_v1_prefix)
     service.include_router(reviews.router, prefix=config.api_v1_prefix)
@@ -108,6 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     service.include_router(findings.router, prefix=config.api_v1_prefix)
     service.include_router(fixes.router, prefix=config.api_v1_prefix)
     service.include_router(tests.router, prefix=config.api_v1_prefix)
+    service.include_router(bug_memory.router, prefix=config.api_v1_prefix)
     service.include_router(scanner.router, prefix=config.api_v1_prefix)
     service.include_router(health.router)
     return service

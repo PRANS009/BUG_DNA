@@ -21,17 +21,17 @@ export default function SettingsPage() {
 
   return (
     <AppShell title="Settings" subtitle="Platform connectivity and runtime configuration">
-      <div className="max-w-xl rounded-xl border border-slate-800 bg-[#121A2B] p-6 space-y-4 text-sm">
-        <div className="flex justify-between border-b border-slate-800 pb-3">
-          <span className="text-slate-400">Backend Origin</span>
-          <span className="font-mono text-[#22D3EE]">{BACKEND_URL}</span>
+      <div className="max-w-xl rounded-xl border border-slate-200 bg-surface p-6 space-y-4 text-sm">
+        <div className="flex justify-between border-b border-slate-200 pb-3">
+          <span className="text-slate-600">Backend Origin</span>
+          <span className="font-mono text-cyan-800">{BACKEND_URL}</span>
         </div>
-        <div className="flex justify-between border-b border-slate-800 pb-3">
-          <span className="text-slate-400">API Health</span>
+        <div className="flex justify-between border-b border-slate-200 pb-3">
+          <span className="text-slate-600">API Health</span>
           <span className="font-medium capitalize">{health}</span>
         </div>
         <div className="flex justify-between">
-          <span className="text-slate-400">Scanner Engine</span>
+          <span className="text-slate-600">Scanner Engine</span>
           <span className="font-medium">{engine}</span>
         </div>
       </div>

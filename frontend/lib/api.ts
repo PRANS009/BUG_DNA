@@ -1,6 +1,7 @@
 import type {
   AuthResponse,
   CIReviewToken,
+  DashboardFindingsPage,
   DashboardSummary,
   DependencyGraphReport,
   FixProposal,
@@ -83,12 +84,72 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
 
+  authProviders: () =>
+    apiFetch<{
+      github_enabled: boolean;
+      google_enabled: boolean;
+      google_client_id: string | null;
+      google_csrf_token: string;
+      google_nonce: string;
+    }>("/api/v1/auth/providers"),
+
+  googleSignIn: (credential: string, csrf_token: string) =>
+    apiFetch<AuthResponse>("/api/v1/auth/google", {
+      method: "POST",
+      body: JSON.stringify({ credential, csrf_token }),
+    }),
+
+  googleLink: (credential: string, csrf_token: string) =>
+    apiFetch<{ linked: boolean; email: string }>(
+      "/api/v1/auth/google/link",
+      {
+        method: "POST",
+        body: JSON.stringify({ credential, csrf_token }),
+      },
+      true
+    ),
+
+  forgotPassword: (email: string) =>
+    apiFetch<{ message: string; cooldown_seconds?: number }>(
+      "/api/v1/auth/forgot-password",
+      {
+        method: "POST",
+        body: JSON.stringify({ email }),
+      }
+    ),
+
+  resetPassword: (token: string, new_password: string) =>
+    apiFetch<{ message: string }>("/api/v1/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ token, new_password }),
+    }),
+
   logout: () => apiFetch<{ status: string }>("/api/v1/auth/logout", { method: "POST" }, true),
 
   me: () => apiFetch<User>("/api/v1/auth/me", {}, true),
 
   dashboardSummary: () =>
     apiFetch<DashboardSummary>("/api/v1/dashboard/summary", {}, true),
+  dashboardFindings: (
+    params: {
+      severity?: string;
+      project_id?: string;
+      limit?: number;
+      offset?: number;
+    } = {}
+  ) => {
+    const q = new URLSearchParams();
+    if (params.severity) q.set("severity", params.severity);
+    if (params.project_id) q.set("project_id", params.project_id);
+    if (params.limit) q.set("limit", String(params.limit));
+    if (params.offset) q.set("offset", String(params.offset));
+    const qs = q.toString();
+    return apiFetch<DashboardFindingsPage>(
+      `/api/v1/dashboard/findings${qs ? `?${qs}` : ""}`,
+      {},
+      true
+    );
+  },
 
   project: (id: string) => apiFetch<Project>(`/api/v1/projects/${id}`, {}, true),
   projectReviews: (id: string, limit = 20, offset = 0) =>
@@ -118,6 +179,10 @@ export const api = {
   }, true),
   savedFindings: (scanId: string, offset: number) =>
     apiFetch<SavedFinding[]>(`/api/v1/scans/${scanId}/findings?offset=${offset}&limit=25`, {}, true),
+  getSavedFinding: (findingId: string) =>
+    apiFetch<SavedFinding>(`/api/v1/findings/${findingId}`, {}, true),
+  explainSavedFinding: (findingId: string) =>
+    apiFetch<RootCauseExplanation>(`/api/v1/findings/${findingId}/explain`, { method: "POST" }, true),
   listProjects: () => apiFetch<Project[]>("/api/v1/projects", {}, true),
   createProject: (payload: {
     name: string;
@@ -137,6 +202,11 @@ export const api = {
     apiFetch<ScanReport>("/api/v1/scanner/scan", {
       method: "POST",
       body: JSON.stringify({ project_path }),
+    }),
+  scanSnippet: (code: string, filename = "collect.py") =>
+    apiFetch<ScanReport>("/api/v1/scanner/snippet", {
+      method: "POST",
+      body: JSON.stringify({ filename, code }),
     }),
   getScanReport: (scanId: string) =>
     apiFetch<ScanReport>(`/api/v1/scanner/scan/${scanId}`),
@@ -190,4 +260,184 @@ export const api = {
       `/api/v1/scanner/scan/${scanId}/dependencies${q}`
     );
   },
+
+  githubStatus: () =>
+    apiFetch<{
+      webhook_configured: boolean;
+      app_configured: boolean;
+      app_slug: string | null;
+      manage_access_url: string | null;
+    }>("/api/v1/github/status"),
+  githubStartOAuth: () =>
+    apiFetch<{ authorize_url: string }>(
+      "/api/v1/github/oauth/start",
+      { method: "POST" },
+      true
+    ),
+  githubStartAuthOAuth: (nextPath?: string) =>
+    apiFetch<{ authorize_url: string }>("/api/v1/github/oauth/start-auth", {
+      method: "POST",
+      body: JSON.stringify(nextPath ? { next_path: nextPath } : {}),
+    }),
+  githubExchangeAuth: (code: string) =>
+    apiFetch<AuthResponse & { next_path: string }>(
+      "/api/v1/github/oauth/exchange",
+      {
+        method: "POST",
+        body: JSON.stringify({ code }),
+      }
+    ),
+  githubAccount: () =>
+    apiFetch<{
+      connected: boolean;
+      github_username: string | null;
+      installation_id: string | null;
+      manage_access_url: string | null;
+    }>("/api/v1/github/account", {}, true),
+  githubDisconnect: () =>
+    apiFetch<{ connected: boolean }>(
+      "/api/v1/github/account",
+      { method: "DELETE" },
+      true
+    ),
+  githubAppRepositories: () =>
+    apiFetch<
+      Array<{
+        id: string;
+        name: string;
+        owner: string;
+        full_name: string;
+        private: boolean;
+        html_url: string;
+        default_branch: string;
+        via_installation: boolean;
+      }>
+    >("/api/v1/github/app/repositories", {}, true),
+  githubRepoPulls: (owner: string, repo: string) =>
+    apiFetch<
+      Array<{
+        number: number;
+        title: string;
+        head_sha: string;
+        html_url: string;
+        author: string;
+      }>
+    >(
+      `/api/v1/github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`,
+      {},
+      true
+    ),
+  githubAnalyzeRemotePR: (payload: { repo_full_name: string; pr_number: number }) =>
+    apiFetch<Record<string, unknown>>(
+      "/api/v1/github/pr/analyze-remote",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      true
+    ),
+  githubIntegrations: () =>
+    apiFetch<Array<{ id: string; repo_full_name: string; created_at: string }>>(
+      "/api/v1/github/integrations",
+      {},
+      true
+    ),
+  githubConnect: (repo_full_name: string, access_token: string) =>
+    apiFetch<{ id: string; repo_full_name: string; created_at: string }>(
+      "/api/v1/github/connect",
+      {
+        method: "POST",
+        body: JSON.stringify({ repo_full_name, access_token }),
+      },
+      true
+    ),
+  githubPRReviews: () =>
+    apiFetch<Array<Record<string, unknown>>>("/api/v1/github/pr/reviews", {}, true),
+  githubAnalyzePR: (payload: {
+    repo_full_name: string;
+    pr_number: number;
+    commit_sha: string;
+    changed_files: Array<{ path: string; content: string }>;
+  }) =>
+    apiFetch<Record<string, unknown>>(
+      "/api/v1/github/pr/analyze",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      true
+    ),
+  githubPublishPR: (reviewId: string, approved: boolean) =>
+    apiFetch<Record<string, unknown>>(
+      `/api/v1/github/pr/${reviewId}/publish`,
+      {
+        method: "POST",
+        body: JSON.stringify({ approved }),
+      },
+      true
+    ),
+
+  bugMemoryDemo: () =>
+    apiFetch<Record<string, unknown>>("/api/v1/bug-memory/demo"),
+
+  bugMemoryDemoCheck: (candidate_key: "broken" | "fixed" | "unrelated", head_sha?: string) =>
+    apiFetch<Record<string, unknown>>("/api/v1/bug-memory/demo/check", {
+      method: "POST",
+      body: JSON.stringify(head_sha ? { candidate_key, head_sha } : { candidate_key }),
+    }),
+
+  bugMemoryDemoDraftFromReport: (report_text: string) =>
+    apiFetch<Record<string, unknown>>("/api/v1/bug-memory/demo/draft-from-report", {
+      method: "POST",
+      body: JSON.stringify({ report_text }),
+    }),
+
+  bugMemoryDemoFixPR: () =>
+    apiFetch<Record<string, unknown>>("/api/v1/bug-memory/demo/fix-pr", {
+      method: "POST",
+    }),
+
+  fixAndOpenPR: (payload: {
+    finding_id: string;
+    project_id?: string;
+    target_repo?: string;
+    base_branch?: string;
+    source_sha?: string;
+  }) =>
+    apiFetch<Record<string, unknown>>(
+      "/api/v1/bug-memory/fix-and-open-pr",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      true
+    ),
+
+  bugMemories: (projectId: string) =>
+    apiFetch<Array<Record<string, unknown>>>(
+      `/api/v1/bug-memory/projects/${projectId}/memories`,
+      {},
+      true
+    ),
+
+  createBugMemory: (
+    projectId: string,
+    payload: {
+      incident_title: string;
+      original_symptom: string;
+      expected_behavior: string;
+      source_fix_ref?: string;
+      regression_test_name: string;
+      regression_test_id?: string | null;
+      verify_command?: string;
+    }
+  ) =>
+    apiFetch<Record<string, unknown>>(
+      `/api/v1/bug-memory/projects/${projectId}/memories`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      true
+    ),
 };

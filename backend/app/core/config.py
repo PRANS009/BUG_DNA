@@ -52,6 +52,29 @@ class Settings(BaseSettings):
     )
     auth_token_ttl_minutes: int = Field(default=1440, ge=5, le=43200)
     github_webhook_secret: str = Field(default="")
+    github_app_slug: str = Field(default="bugdna-ai-by-prans", max_length=128)
+    github_app_client_id: str = Field(default="", max_length=128)
+    github_app_client_secret: str = Field(default="", max_length=256)
+    github_app_redirect_uri: str = Field(
+        default="http://127.0.0.1:8000/api/v1/github/oauth/callback",
+        max_length=512,
+    )
+    google_client_id: str = Field(default="", max_length=256)
+    github_api_base_url: AnyHttpUrl = AnyHttpUrl("https://api.github.com")
+    github_oauth_base_url: AnyHttpUrl = AnyHttpUrl("https://github.com")
+    backend_origin: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8000")
+    frontend_origin: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:3000")
+    password_reset_ttl_minutes: int = Field(default=30, ge=5, le=120)
+    password_reset_cooldown_seconds: int = Field(default=60, ge=0, le=3600)
+    password_reset_rate_limit_max: int = Field(default=5, ge=1, le=50)
+    password_reset_rate_limit_window_seconds: int = Field(default=900, ge=60, le=86400)
+    mail_mode: Literal["disabled", "capture", "smtp"] = "disabled"
+    smtp_host: str = Field(default="", max_length=255)
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str = Field(default="", max_length=255)
+    smtp_password: str = Field(default="", max_length=255)
+    smtp_from_email: str = Field(default="noreply@bugdna.local", max_length=255)
+    smtp_use_tls: bool = True
 
     @model_validator(mode="after")
     def safe_configuration(self) -> Self:
@@ -86,10 +109,28 @@ class Settings(BaseSettings):
                 raise ValueError("CORS entries must be explicit HTTP origins")
         if self.app_env == "production" and ("auth_secret_key" not in self.model_fields_set or self.auth_secret_key == "dev-only-insecure-secret-change-in-production-32b"):
             raise ValueError("Production requires an explicit authentication signing key")
+        if (
+            self.app_env == "production"
+            and self.mail_mode == "smtp"
+            and self.frontend_origin.scheme != "https"
+        ):
+            raise ValueError("FRONTEND_ORIGIN must use HTTPS in production")
         if self.debug and self.app_env == "production":
             raise ValueError("Debug must be disabled in production")
         if self.app_env == "production" and self.auth_secret_key.startswith(
             "dev-only-insecure"
         ):
             raise ValueError("Configure a unique AUTH_SECRET_KEY in production")
+        if (
+            "github_app_redirect_uri" not in self.model_fields_set
+            and "backend_origin" in self.model_fields_set
+        ):
+            self.github_app_redirect_uri = (
+                f"{str(self.backend_origin).rstrip('/')}"
+                f"{self.api_v1_prefix}/github/oauth/callback"
+            )
+        if "frontend_origin" in self.model_fields_set:
+            normalized_fe = str(self.frontend_origin).rstrip("/")
+            if all(str(o).rstrip("/") != normalized_fe for o in self.cors_origins):
+                self.cors_origins = [*self.cors_origins, self.frontend_origin]
         return self

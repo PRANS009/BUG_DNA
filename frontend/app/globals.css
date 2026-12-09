@@ -2,6 +2,38 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: dark; }
-body { margin: 0; background: #0b1020; color: #f3f5fa; font-family: Inter, system-ui, sans-serif; }
-a:focus-visible { outline: 2px solid #22d3ee; outline-offset: 5px; }
+:root {
+  color-scheme: light;
+  --canvas: 247 247 252;
+  --surface: 255 255 255;
+  --navigation: 251 251 255;
+  --violet-ink: 101 66 198;
+}
+
+body {
+  margin: 0;
+  background: rgb(var(--canvas));
+  color: #242238;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  overflow-x: hidden;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #6945c4;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

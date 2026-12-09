@@ -28,6 +28,16 @@ npm run dev
 
 Open http://localhost:3000. The public backend URL is set at frontend build time. The backend reads its environment file from its working directory. Interactive API documentation is at http://127.0.0.1:8000/docs.
 
+## Quick scan vs. saved project scan
+
+- **Scan a project (Saved Project Scan)**: Available from the [Dashboard](http://127.0.0.1:3000/dashboard) and inside each project page (`/projects/<id>`). Requires signing in and selecting an owned project. Results are persisted to the database, deduplicated via BugDNA fingerprints, listed in **Recent Scan Sessions**, and compared against previous scans in **Changes since previous scan**.
+- **Quick local scan**: Available at `/scanner` (or via the secondary **Quick local scan** link). Runs an immediate AST + static-analysis scan on an authorized local workspace path (`SCANNER_AUTHORIZED_ROOTS`) without requiring a project record. **Quick scan results aren’t added to your dashboard history.**
+
+## Password recovery & email configuration
+
+- Local development uses `MAIL_MODE=disabled` (logs operational warning) or `MAIL_MODE=capture` (in-memory test mailbox).
+- Production requires `MAIL_MODE=smtp` with `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, and `FRONTEND_ORIGIN` using `https://`.
+
 ## Verification
 
 ```sh

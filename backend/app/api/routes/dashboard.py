@@ -2,13 +2,13 @@
 
 import json
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from app.models.db import BugFingerprint, Project, ScanSession, User
-from app.security.auth import get_current_user, get_db
+from app.models.db import BugFinding, BugFingerprint, Project, ScanSession, User
+from app.security.auth import get_current_user, get_db, get_owned_project
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -91,10 +91,12 @@ def get_dashboard_summary(
     )
     health_score = max(0.0, round(100.0 - penalty, 1))
 
+    project_names = {p.id: p.name for p in projects}
     recent = [
         {
             "id": s.id,
             "project_id": s.project_id,
+            "project_name": project_names.get(s.project_id, "Project"),
             "status": s.status,
             "started_at": s.started_at.isoformat(),
             "summary": json.loads(s.summary_json),
@@ -115,4 +117,111 @@ def get_dashboard_summary(
         code_health_score=health_score,
         severity_distribution=dist,
         recent_scans=recent,
+    )
+
+
+class DashboardFindingItem(BaseModel):
+    fingerprint_id: str
+    finding_id: str | None
+    scan_id: str | None
+    project_id: str
+    project_name: str
+    rule_id: str
+    title: str
+    severity: str
+    path: str
+    line: int | None
+    end_line: int | None
+    exact_fingerprint: str
+    lifecycle: str
+    occurrence_count: int
+
+
+class DashboardFindingsPage(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[DashboardFindingItem]
+
+
+@router.get("/findings", response_model=DashboardFindingsPage)
+def list_dashboard_findings(
+    severity: str | None = Query(default=None),
+    project_id: str | None = Query(default=None),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """List deduplicated open findings across the authenticated user's projects."""
+    if project_id:
+        get_owned_project(db, project_id, user.id)
+
+    base = (
+        select(BugFingerprint, Project.name)
+        .join(Project, BugFingerprint.project_id == Project.id)
+        .where(Project.owner_id == user.id, BugFingerprint.status == "open")
+    )
+    if project_id:
+        base = base.where(BugFingerprint.project_id == project_id)
+
+    valid_severities = {"critical", "high", "medium", "low", "informational"}
+    if severity:
+        requested = [s.strip().lower() for s in severity.split(",") if s.strip()]
+        if any(s not in valid_severities for s in requested):
+            raise HTTPException(status_code=422, detail="Invalid severity filter")
+        if requested:
+            base = base.where(BugFingerprint.severity.in_(requested))
+
+    total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    sev_order = case(
+        (BugFingerprint.severity == "critical", 0),
+        (BugFingerprint.severity == "high", 1),
+        (BugFingerprint.severity == "medium", 2),
+        (BugFingerprint.severity == "low", 3),
+        else_=4,
+    )
+    rows = db.execute(
+        base.order_by(
+            sev_order,
+            BugFingerprint.last_seen_at.desc(),
+            BugFingerprint.id.asc(),
+        )
+        .offset(offset)
+        .limit(limit)
+    ).all()
+
+    items: list[DashboardFindingItem] = []
+    for fp, proj_name in rows:
+        latest = db.execute(
+            select(BugFinding)
+            .join(ScanSession, BugFinding.scan_id == ScanSession.id)
+            .where(BugFinding.fingerprint_id == fp.id)
+            .order_by(ScanSession.started_at.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        items.append(
+            DashboardFindingItem(
+                fingerprint_id=fp.id,
+                finding_id=latest.id if latest else None,
+                scan_id=latest.scan_id if latest else None,
+                project_id=fp.project_id,
+                project_name=proj_name,
+                rule_id=fp.rule_id,
+                title=latest.title if latest else fp.rule_id,
+                severity=fp.severity,
+                path=fp.path,
+                line=latest.line if latest else None,
+                end_line=latest.end_line if latest else None,
+                exact_fingerprint=fp.exact_fingerprint,
+                lifecycle=latest.lifecycle if latest else "open",
+                occurrence_count=fp.occurrence_count,
+            )
+        )
+
+    return DashboardFindingsPage(
+        total=total,
+        limit=limit,
+        offset=offset,
+        items=items,
     )

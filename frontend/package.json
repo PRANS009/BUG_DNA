@@ -6,7 +6,7 @@
     "node": ">=20.9.0"
   },
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1",
+    "dev": "next dev --webpack --hostname localhost",
     "build": "next build --webpack",
     "start": "next start",
     "typecheck": "tsc --noEmit",

@@ -18,7 +18,7 @@ def client_for(workspace):
         changes.setdefault("auth_secret_key", "fixture-only-signing-key-for-restart-checks")
         changes.setdefault("database_url", f"sqlite:///{workspace / 'bugdna_test.db'}")
         client = TestClient(
-            create_app(Settings(scanner_authorized_roots=[workspace], **changes))
+            create_app(Settings(_env_file=None, scanner_authorized_roots=[workspace], **changes))
         )
 
         clients.append(client)

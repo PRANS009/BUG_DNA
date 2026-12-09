@@ -66,10 +66,35 @@ export interface DashboardSummary {
   recent_scans: Array<{
     id: string;
     project_id: string;
+    project_name?: string;
     status: string;
     started_at: string;
     summary: ScanSummary;
   }>;
+}
+
+export interface DashboardFindingItem {
+  fingerprint_id: string;
+  finding_id: string | null;
+  scan_id: string | null;
+  project_id: string;
+  project_name: string;
+  rule_id: string;
+  title: string;
+  severity: Severity;
+  path: string;
+  line: number | null;
+  end_line: number | null;
+  exact_fingerprint: string;
+  lifecycle: string;
+  occurrence_count: number;
+}
+
+export interface DashboardFindingsPage {
+  total: number;
+  limit: number;
+  offset: number;
+  items: DashboardFindingItem[];
 }
 
 export interface ScanSummary {
@@ -133,7 +158,7 @@ export interface ScanReport {
   complete: boolean;
   summary: ScanSummary;
   files: FileScanResult[];
-  errors: Array<{ path: string; category: string; message: string }>;
+  errors: Array<{ path: string; category: string; message: string; line?: number | null }>;
 }
 
 export interface RootCauseExplanation {
@@ -218,7 +243,7 @@ export interface SavedScan {
   summary: ScanSummary;
 }
 
-export type ComparisonState = "new" | "still_present" | "resolved" | "needs_review";
+export type ComparisonState = "new" | "still_present" | "resolved" | "needs_review" | "reintroduced";
 export type TriageStatus = "open" | "investigating" | "accepted_risk" | "false_positive";
 export interface ScanComparisonRow {
   id: string;
@@ -235,6 +260,9 @@ export interface ScanComparisonRow {
 }
 export interface ScanComparison {
   project_id: string;
+  reintroduced_count?: number;
+  coverage_complete?: boolean;
+  coverage_note?: string | null;
   baseline: { id: string; started_at: string; revision: string | null; status: string };
   current: { id: string; started_at: string; revision: string | null; status: string };
   summary: Record<ComparisonState, number>;

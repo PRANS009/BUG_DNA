@@ -1,87 +1,71 @@
 import Link from "next/link";
-import { ArrowRight, Dna, ShieldCheck, Sparkles, Terminal } from "lucide-react";
+import { ArrowRight, Dna, FileCode2, GitCompareArrows, ShieldCheck, Terminal } from "lucide-react";
+
+const features = [
+  { icon: GitCompareArrows, title: "Track recurring bugs", text: "Compare scans to see which findings are new, resolved, or back again." },
+  { icon: ShieldCheck, title: "Review every fix", text: "Inspect the proposed diff and approve the exact change before it is applied." },
+  { icon: Terminal, title: "Scan locally", text: "Inspect Python source and dependencies on your machine, even with AI turned off." },
+];
 
 export default function Home() {
   return (
-    <main className="min-h-screen bg-[#0B1020] text-[#F3F5FA]">
-      <div className="mx-auto flex max-w-6xl flex-col px-6 py-10">
-        <header className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#7C5CFC]/20 text-[#7C5CFC]">
-              <Dna className="h-5 w-5" />
-            </div>
-            <span className="font-mono text-base font-semibold">BugDNA AI</span>
-          </div>
-          <div className="flex items-center gap-3 text-sm">
-            <Link href="/login" className="rounded-lg px-4 py-2 text-slate-300 hover:text-white">
-              Sign in
-            </Link>
-            <Link
-              href="/dashboard"
-              className="rounded-lg bg-[#7C5CFC] px-4 py-2 font-medium text-white hover:bg-[#6D4AF5]"
-            >
-              Open Dashboard
-            </Link>
-          </div>
+    <main className="min-h-screen bg-canvas text-slate-900">
+      <div className="mx-auto max-w-6xl px-5 sm:px-8">
+        <header className="flex items-center justify-between gap-3 border-b border-slate-200 py-5">
+          <Link href="/" className="flex items-center gap-2 text-base font-bold tracking-tight sm:text-lg">
+            <Dna aria-hidden="true" className="h-8 w-8 rounded-lg bg-violet-100 p-1 text-violet-700" />
+            BugDNA AI
+          </Link>
+          <nav aria-label="Account" className="flex items-center gap-3 text-sm sm:gap-5">
+            <Link href="/login" className="font-medium text-slate-700 hover:text-violet-800">Sign in</Link>
+            <Link href="/dashboard" className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-medium hover:border-violet-400">Dashboard</Link>
+          </nav>
         </header>
 
-        <section className="py-20">
-          <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#22D3EE]/30 bg-[#22D3EE]/10 px-3 py-1 font-mono text-xs text-[#22D3EE]">
-            <Sparkles className="h-3.5 w-3.5" />
-            AI-Powered Software Debugging & Code Intelligence
-          </p>
-          <h1 className="max-w-3xl text-5xl font-semibold tracking-tight sm:text-7xl">
-            Understand Your Bugs.
-            <br />
-            <span className="text-[#7C5CFC]">Discover Their DNA.</span>
-          </h1>
-          <p className="mt-6 max-w-2xl text-lg text-slate-300">
-            Scan Python repositories with AST intelligence, track recurring bug
-            fingerprints across history, inspect root-cause evidence, and apply
-            approval-bound patches safely.
-          </p>
-          <div className="mt-10 flex flex-wrap gap-4">
-            <Link
-              href="/scanner"
-              className="inline-flex items-center gap-2 rounded-lg bg-[#7C5CFC] px-5 py-3 font-medium text-white hover:bg-[#6D4AF5]"
-            >
-              Launch Code Scanner
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-            <Link
-              href="/register"
-              className="rounded-lg border border-slate-700 bg-[#121A2B] px-5 py-3 font-medium text-slate-200 hover:border-slate-500"
-            >
-              Create Account
-            </Link>
+        <section className="grid items-center gap-10 py-12 sm:py-16 lg:grid-cols-[1.1fr_1fr] lg:gap-14 lg:py-24">
+          <div>
+            <h1 className="text-4xl font-semibold leading-[1.06] tracking-[-0.045em] sm:text-6xl">
+              Understand Your Bugs.<br /><span className="text-violet-ink">Discover Their DNA.</span>
+            </h1>
+            <p className="mt-5 max-w-md text-lg leading-relaxed text-slate-600">
+              Find bugs in your Python projects, see why they happen, and follow each fix from one scan to the next.
+            </p>
+            <div className="mt-7 flex flex-wrap items-center gap-4">
+              <Link href="/scanner" className="inline-flex items-center gap-2 rounded-lg bg-violet-700 px-5 py-3 font-semibold text-white shadow-sm hover:bg-violet-800">
+                Launch Code Scanner <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+              <Link href="/register" className="rounded-lg px-2 py-3 font-medium text-violet-800 hover:underline">Create account</Link>
+            </div>
           </div>
+          <figure className="min-w-0 overflow-hidden rounded-2xl border border-violet-200 bg-white shadow-xl shadow-violet-950/5">
+            <figcaption className="flex items-center justify-between gap-2 border-b border-slate-200 px-5 py-4 text-sm">
+              <span className="flex items-center gap-2 font-semibold"><FileCode2 aria-hidden="true" className="h-4 w-4 text-violet-700" />Example finding</span>
+              <span className="font-mono text-xs text-slate-600">collect.py</span>
+            </figcaption>
+            <pre className="overflow-x-auto bg-violet-50/70 px-5 py-6 text-sm leading-7 text-slate-800"><code><span className="text-violet-800">def </span>collect(item, items=<mark className="rounded bg-amber-200 px-0.5 text-amber-950">[]</mark>):{"\n"}    items.append(item){"\n"}    return items</code></pre>
+            <div className="border-t border-slate-200 px-5 py-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="flex flex-wrap items-center gap-2 text-sm font-semibold"><span className="rounded bg-violet-100 px-2 py-0.5 font-mono text-xs text-violet-800">BD101</span>Mutable default argument</p>
+                <Link
+                  href="/scanner?example=collect"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-violet-300 bg-violet-50 px-3 py-1.5 text-xs font-semibold text-violet-800 hover:bg-violet-100"
+                >
+                  Try this example <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </div>
+              <p className="mt-2 text-sm leading-6 text-slate-600">Calls that omit <code>items</code> share one list. Use <code>None</code> as the default and create a fresh list inside the function.</p>
+            </div>
+          </figure>
         </section>
 
-        <section className="grid gap-5 md:grid-cols-3">
-          <div className="rounded-xl border border-slate-800 bg-[#121A2B] p-6">
-            <Dna className="mb-3 h-6 w-6 text-[#22D3EE]" />
-            <h2 className="text-base font-semibold">BugDNA Fingerprinting</h2>
-            <p className="mt-2 text-sm text-slate-400">
-              Deterministic SHA-256 structural identities track open, resolved, and
-              reintroduced issues across scans without inflating counts.
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-[#121A2B] p-6">
-            <ShieldCheck className="mb-3 h-6 w-6 text-[#22C55E]" />
-            <h2 className="text-base font-semibold">Approval-Bound Fixes</h2>
-            <p className="mt-2 text-sm text-slate-400">
-              Unified diffs bound to exact file hashes prevent stale overwrites,
-              validate syntax before writing, and preserve instant rollback.
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-[#121A2B] p-6">
-            <Terminal className="mb-3 h-6 w-6 text-[#7C5CFC]" />
-            <h2 className="text-base font-semibold">Offline-First & M1 Ready</h2>
-            <p className="mt-2 text-sm text-slate-400">
-              Full AST scanning, static rules, root-cause evidence, and dependency
-              graphs work without external AI services.
-            </p>
-          </div>
+        <section aria-label="Platform features" className="grid gap-4 pb-12 md:grid-cols-3">
+          {features.map(({ icon: Icon, title, text }) => (
+            <article key={title} className="rounded-xl border border-slate-200 bg-surface p-5">
+              <Icon className="mb-4 h-5 w-5 text-violet-ink" aria-hidden="true" />
+              <h2 className="font-semibold">{title}</h2>
+              <p className="mt-2 text-sm leading-6 text-slate-600">{text}</p>
+            </article>
+          ))}
         </section>
       </div>
     </main>

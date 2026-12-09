@@ -2,7 +2,8 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -34,6 +35,128 @@ def connect_github(
     )
 
 
+class RemotePRAnalyzeRequest(BaseModel):
+    repo_full_name: str = Field(min_length=3, max_length=256)
+    pr_number: int = Field(ge=1)
+
+
+@router.get("/status")
+def github_status(request: Request):
+    gh = request.app.state.github
+    return {
+        "webhook_configured": bool(request.app.state.settings.github_webhook_secret),
+        "app_configured": gh.app_configured(),
+        "app_slug": request.app.state.settings.github_app_slug or None,
+        "manage_access_url": gh.manage_access_url(),
+    }
+
+
+class GitHubAuthStartRequest(BaseModel):
+    next_path: str | None = Field(default=None, max_length=256)
+
+
+class GitHubExchangeRequest(BaseModel):
+    code: str = Field(min_length=8, max_length=256)
+
+
+@router.post("/oauth/start")
+def start_github_oauth(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return request.app.state.github.start_oauth(db, user.id, flow_type="link")
+
+
+@router.post("/oauth/start-auth")
+def start_github_auth(
+    request: Request,
+    body: GitHubAuthStartRequest | None = None,
+    db: Session = Depends(get_db),
+):
+    return request.app.state.github.start_oauth(
+        db,
+        user_id=None,
+        flow_type="auth",
+        next_path=body.next_path if body else None,
+    )
+
+
+@router.post("/oauth/exchange")
+def exchange_github_auth(
+    body: GitHubExchangeRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    return request.app.state.github.exchange_oauth_code(db, body.code)
+
+
+@router.get("/oauth/callback")
+def github_oauth_callback(
+    request: Request,
+    code: str | None = Query(default=None),
+    state: str | None = Query(default=None),
+    installation_id: str | None = Query(default=None),
+    setup_action: str | None = Query(default=None),
+    error: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    target = request.app.state.github.complete_oauth(
+        db, code, state, installation_id, setup_action, error
+    )
+    return RedirectResponse(url=target, status_code=302)
+
+
+@router.get("/account")
+def get_github_account(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return request.app.state.github.get_account(db, user.id)
+
+
+@router.delete("/account")
+def disconnect_github_account(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return request.app.state.github.disconnect_account(db, user.id)
+
+
+@router.get("/app/repositories")
+def list_app_repositories(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return request.app.state.github.list_app_repositories(db, user.id)
+
+
+@router.get("/repos/{owner}/{repo}/pulls")
+def list_repo_pulls(
+    owner: str,
+    repo: str,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return request.app.state.github.list_open_pulls(db, user.id, f"{owner}/{repo}")
+
+
+@router.post("/pr/analyze-remote", response_model=PRAnalysisReport)
+def analyze_remote_pr(
+    body: RemotePRAnalyzeRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return request.app.state.github.analyze_remote_pr(
+        db, user.id, body.repo_full_name, body.pr_number
+    )
+
+
 @router.get("/integrations")
 def list_integrations(
     request: Request,
@@ -41,6 +164,14 @@ def list_integrations(
     db: Session = Depends(get_db),
 ):
     return request.app.state.github.list_integrations(db, user.id)
+
+
+@router.get("/pr/reviews", response_model=list[PRAnalysisReport])
+def list_pr_reviews(
+    request: Request,
+    user: User = Depends(get_current_user),
+):
+    return request.app.state.github.list_reviews(user.id)
 
 
 @router.post("/webhook")

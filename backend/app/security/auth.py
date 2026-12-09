@@ -23,10 +23,13 @@ def verify_password(password: str, password_hash: str) -> bool:
     return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
 
 
-def create_access_token(user_id: str, secret_key: str, ttl_minutes: int) -> str:
+def create_access_token(
+    user_id: str, secret_key: str, ttl_minutes: int, token_version: int = 1
+) -> str:
     now = datetime.now(UTC)
     payload = {
         "sub": user_id,
+        "ver": token_version,
         "jti": str(uuid4()),
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=ttl_minutes)).timestamp()),
@@ -34,9 +37,53 @@ def create_access_token(user_id: str, secret_key: str, ttl_minutes: int) -> str:
     return jwt.encode(payload, secret_key, algorithm="HS256")
 
 
-def decode_access_token(token: str, secret_key: str) -> str:
+def decode_access_token_payload(token: str, secret_key: str) -> tuple[str, int]:
     try:
-        payload = jwt.decode(token, secret_key, algorithms=["HS256"], options={"require": ["sub", "exp", "iat"]})
+        payload = jwt.decode(
+            token,
+            secret_key,
+            algorithms=["HS256"],
+            options={"require": ["sub", "exp", "iat"]},
+        )
+        sub = payload.get("sub")
+        if not sub or payload.get("purpose") == "password_reset":
+            raise ValueError("Missing subject")
+        UUID(str(sub))
+        ver = int(payload.get("ver", 1))
+        return str(sub), ver
+    except (jwt.PyJWTError, ValueError, TypeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired authentication token",
+        ) from exc
+
+
+def decode_access_token(token: str, secret_key: str) -> str:
+    sub, _ = decode_access_token_payload(token, secret_key)
+    return sub
+
+
+def create_reset_token(user_id: str, secret_key: str, ttl_minutes: int = 15) -> str:
+    now = datetime.now(UTC)
+    payload = {
+        "sub": user_id,
+        "purpose": "password_reset",
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(minutes=ttl_minutes)).timestamp()),
+    }
+    return jwt.encode(payload, secret_key, algorithm="HS256")
+
+
+def decode_reset_token(token: str, secret_key: str) -> str:
+    try:
+        payload = jwt.decode(
+            token,
+            secret_key,
+            algorithms=["HS256"],
+            options={"require": ["sub", "exp", "iat"]},
+        )
+        if payload.get("purpose") != "password_reset":
+            raise ValueError("Invalid token purpose")
         sub = payload.get("sub")
         if not sub:
             raise ValueError("Missing subject")
@@ -44,8 +91,8 @@ def decode_access_token(token: str, secret_key: str) -> str:
         return str(sub)
     except (jwt.PyJWTError, ValueError) as exc:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired authentication token",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired password reset token",
         ) from exc
 
 
@@ -67,7 +114,7 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required",
         )
-    user_id = decode_access_token(
+    user_id, token_ver = decode_access_token_payload(
         credentials.credentials, request.app.state.settings.auth_secret_key
     )
     digest = hashlib.sha256(credentials.credentials.encode()).hexdigest()
@@ -79,6 +126,11 @@ def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User account unavailable",
+        )
+    if token_ver != user.token_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired",
         )
     return user
 

@@ -89,3 +89,43 @@ def test_expiry_capacity_and_eviction(workspace, client_for):
         assert (
             client.post(URL, json={"project_path": str(workspace)}).status_code == 429
         )
+
+
+def test_snippet_scan_detects_and_clears_bd101_without_execution(client_for, workspace):
+    client = client_for()
+    marker = workspace / "should_not_exist.txt"
+
+    # Original homepage example triggers BD101 and never executes top-level code
+    bad = client.post(
+        "/api/v1/scanner/snippet",
+        json={
+            "filename": "collect.py",
+            "code": (
+                f"open({str(marker)!r}, 'w').write('ran')\n"
+                "def collect(item, items=[]):\n"
+                "    items.append(item)\n"
+                "    return items\n"
+            ),
+        },
+    )
+    assert bad.status_code == 200
+    assert not marker.exists()
+    findings = bad.json()["files"][0]["findings"]
+    assert any(f["rule_id"] == "BD101" and f["line"] == 2 for f in findings)
+
+    # Fixed snippet clears BD101
+    fixed = client.post(
+        "/api/v1/scanner/snippet",
+        json={
+            "filename": "collect.py",
+            "code": (
+                "def collect(item, items=None):\n"
+                "    if items is None:\n"
+                "        items = []\n"
+                "    items.append(item)\n"
+                "    return items\n"
+            ),
+        },
+    )
+    assert fixed.status_code == 200
+    assert fixed.json()["files"][0]["findings"] == []

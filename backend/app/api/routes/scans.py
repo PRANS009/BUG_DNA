@@ -449,6 +449,7 @@ def compare_project_scans(
                     "evidence": present.evidence,
                 },
                 "explanation": decision.explanation,
+                "lifecycle": selected.lifecycle,
                 "triage": (
                     None if decision.ambiguous else _triage_payload(db, selected)
                 ),
@@ -456,7 +457,7 @@ def compare_project_scans(
         )
 
     counts = Counter(entry["state"] for entry in entries)
-    if state and state not in COMPARISON_STATES:
+    if state and state not in (COMPARISON_STATES | {"reintroduced"}):
         raise HTTPException(422, "Invalid comparison state")
     if severity and severity.lower() not in {
         "critical",
@@ -467,7 +468,13 @@ def compare_project_scans(
     }:
         raise HTTPException(422, "Invalid severity")
     filtered = entries
-    if state:
+    if state == "reintroduced":
+        filtered = [
+            entry
+            for entry in filtered
+            if entry["state"] == "new" and entry.get("lifecycle") == "reintroduced"
+        ]
+    elif state:
         filtered = [entry for entry in filtered if entry["state"] == state]
     if severity:
         filtered = [
@@ -493,8 +500,22 @@ def compare_project_scans(
             (e["current"] or e["baseline"] or {}).get("line", 0),
         )
     )
+    reintroduced_count = sum(
+        1
+        for entry in entries
+        if entry["state"] == "new" and entry.get("lifecycle") == "reintroduced"
+    )
+    coverage_complete = bool(baseline.complete and current.complete)
+    coverage_note = (
+        None
+        if coverage_complete
+        else "Comparison incomplete: one or both scans did not finish full file coverage. Unprocessed files are not marked resolved."
+    )
     return {
         "project_id": project_id,
+        "reintroduced_count": reintroduced_count,
+        "coverage_complete": coverage_complete,
+        "coverage_note": coverage_note,
         "baseline": {
             "id": baseline.id,
             "started_at": baseline.started_at,

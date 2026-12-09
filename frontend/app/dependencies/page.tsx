@@ -36,44 +36,44 @@ function DependenciesContent() {
           e.preventDefault();
           loadGraph(scanId, targetFile);
         }}
-        className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-[#121A2B] p-5 sm:flex-row"
+        className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-surface p-5 sm:flex-row"
       >
         <input
           required
           value={scanId}
           onChange={(e) => setScanId(e.target.value)}
           placeholder="Scan UUID"
-          className="flex-1 rounded-lg border border-slate-700 bg-[#0B1020] px-3 py-2 font-mono text-sm"
+          className="flex-1 rounded-lg border border-slate-300 bg-canvas px-3 py-2 font-mono text-sm"
         />
         <input
           value={targetFile}
           onChange={(e) => setTargetFile(e.target.value)}
           placeholder="Optional target file for impact (e.g. pkg/core.py)"
-          className="flex-1 rounded-lg border border-slate-700 bg-[#0B1020] px-3 py-2 font-mono text-sm"
+          className="flex-1 rounded-lg border border-slate-300 bg-canvas px-3 py-2 font-mono text-sm"
         />
-        <button className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#7C5CFC] px-4 py-2 text-sm font-medium text-white">
+        <button className="inline-flex items-center justify-center gap-2 rounded-lg bg-violet-700 px-4 py-2 text-sm font-medium text-white">
           <Network className="h-4 w-4" /> Analyze Graph
         </button>
       </form>
 
       {error && (
-        <div className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 p-3 text-sm text-[#EF4444]">
+        <div className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 p-3 text-sm text-red-800">
           {error}
         </div>
       )}
 
       {graph && (
         <div className="grid gap-6 lg:grid-cols-2">
-          <div className="rounded-xl border border-slate-800 bg-[#121A2B] p-5 space-y-3">
+          <div className="rounded-xl border border-slate-200 bg-surface p-5 space-y-3">
             <h2 className="text-sm font-semibold">
               Modules ({graph.internal_modules.length} internal,{" "}
               {graph.external_dependencies.length} external)
             </h2>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-600">
               Nodes: {graph.nodes.length} · Edges: {graph.edges.length}
             </p>
             {graph.circular_dependencies.length > 0 && (
-              <div className="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 p-3 text-xs text-[#F59E0B]">
+              <div className="rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 p-3 text-xs text-amber-800">
                 <p className="flex items-center gap-1.5 font-semibold">
                   <AlertTriangle className="h-4 w-4" /> Circular Dependencies Detected
                 </p>
@@ -84,37 +84,37 @@ function DependenciesContent() {
                 </ul>
               </div>
             )}
-            <div className="max-h-64 overflow-auto space-y-1 font-mono text-xs text-slate-300">
+            <div className="max-h-64 overflow-auto space-y-1 font-mono text-xs text-slate-700">
               {graph.edges.map((e, i) => (
-                <div key={i} className="rounded bg-[#0B1020] px-2.5 py-1.5">
+                <div key={i} className="rounded bg-canvas px-2.5 py-1.5">
                   [{e.kind} · {e.confidence}] {e.source} → {e.target}
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-[#121A2B] p-5 space-y-3">
+          <div className="rounded-xl border border-slate-200 bg-surface p-5 space-y-3">
             <h2 className="text-sm font-semibold">Change Impact & Limitations</h2>
             {graph.impact ? (
               <div className="space-y-2 text-xs">
-                <p className="text-slate-300">
-                  Target: <span className="font-mono text-[#22D3EE]">{graph.impact.target_file}</span>
+                <p className="text-slate-700">
+                  Target: <span className="font-mono text-cyan-800">{graph.impact.target_file}</span>
                 </p>
-                <p className="text-slate-300">
+                <p className="text-slate-700">
                   Direct dependents: {graph.impact.directly_impacted_files.join(", ") || "None"}
                 </p>
-                <p className="text-slate-300">
+                <p className="text-slate-700">
                   Transitive dependents: {graph.impact.transitively_impacted_files.join(", ") || "None"}
                 </p>
               </div>
             ) : (
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600">
                 Enter a target file path above to compute downstream regression zones.
               </p>
             )}
-            <div className="border-t border-slate-800 pt-3">
-              <p className="mb-1 text-xs font-semibold text-slate-300">Static Analysis Limitations</p>
-              <ul className="list-disc space-y-1 pl-4 text-xs text-slate-400">
+            <div className="border-t border-slate-200 pt-3">
+              <p className="mb-1 text-xs font-semibold text-slate-700">Static Analysis Limitations</p>
+              <ul className="list-disc space-y-1 pl-4 text-xs text-slate-600">
                 {graph.limitations.map((l, i) => (
                   <li key={i}>{l}</li>
                 ))}
@@ -133,7 +133,7 @@ export default function DependenciesPage() {
       title="Dependency & Impact Intelligence"
       subtitle="Inspect static import graphs, circular dependencies, and downstream regression zones"
     >
-      <Suspense fallback={<p className="text-sm text-slate-400">Loading...</p>}>
+      <Suspense fallback={<p className="text-sm text-slate-600">Loading...</p>}>
         <DependenciesContent />
       </Suspense>
     </AppShell>

@@ -36,6 +36,7 @@ class User(Base):
     )
     full_name: Mapped[str] = mapped_column(String(120), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    token_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow
@@ -517,3 +518,259 @@ class RevokedToken(Base):
 
     digest: Mapped[str] = mapped_column(String(64), primary_key=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    token_digest: Mapped[str] = mapped_column(
+        String(64), unique=True, index=True, nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow
+    )
+
+
+class GitHubOAuthAccount(Base):
+    __tablename__ = "github_oauth_accounts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+    github_username: Mapped[str] = mapped_column(String(120), nullable=False)
+    github_user_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    encrypted_user_token: Mapped[str] = mapped_column(Text, nullable=False)
+    installation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class GitHubOAuthState(Base):
+    __tablename__ = "github_oauth_states"
+
+    state_digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=True,
+    )
+    flow_type: Mapped[str] = mapped_column(String(16), default="link", nullable=False)
+    next_path: Mapped[str] = mapped_column(String(256), default="/github", nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow
+    )
+
+
+class GitHubOAuthExchangeCode(Base):
+    __tablename__ = "github_oauth_exchange_codes"
+
+    code_digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    next_path: Mapped[str] = mapped_column(
+        String(256), default="/dashboard", nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow
+    )
+
+
+class GoogleOAuthAccount(Base):
+    __tablename__ = "google_oauth_accounts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+    google_sub: Mapped[str] = mapped_column(
+        String(128), unique=True, index=True, nullable=False
+    )
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class BugMemory(Base):
+    __tablename__ = "bug_memories"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    project_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    owner_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(String(32), default="draft", nullable=False)
+    incident_title: Mapped[str] = mapped_column(String(200), nullable=False)
+    original_symptom: Mapped[str] = mapped_column(Text, nullable=False)
+    affected_behavior: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    input_example: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    observed_output: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    expected_behavior: Mapped[str] = mapped_column(Text, nullable=False)
+    clarification_question: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    clarification_answer: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    source_fix_ref: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    source_bad_revision: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    source_fixed_revision: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    related_paths_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
+    regression_test_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    regression_test_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    verify_command: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class BugMemoryCheckRun(Base):
+    __tablename__ = "bug_memory_check_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    memory_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("bug_memories.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    project_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    owner_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    candidate_label: Mapped[str] = mapped_column(String(120), nullable=False)
+    baseline_revision: Mapped[str] = mapped_column(String(64), nullable=False)
+    candidate_revision: Mapped[str] = mapped_column(String(64), nullable=False)
+    baseline_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    candidate_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    verdict: Mapped[str] = mapped_column(String(32), nullable=False)
+    test_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    expected_output: Mapped[str] = mapped_column(Text, nullable=False)
+    actual_output: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow
+    )
+
+
+class BugMemoryFixPR(Base):
+    __tablename__ = "bug_memory_fix_prs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    project_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        index=True,
+        nullable=True,
+    )
+    owner_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    finding_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    memory_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    idempotency_key: Mapped[str] = mapped_column(
+        String(128), unique=True, index=True, nullable=False
+    )
+    target_repo: Mapped[str] = mapped_column(String(256), default="", nullable=False)
+    base_branch: Mapped[str] = mapped_column(String(128), default="main", nullable=False)
+    branch_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    source_sha: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    commit_sha: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(48), nullable=False)
+    syntax_valid: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    diff_text: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    test_code: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    before_evidence: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    after_evidence: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    reproduction_command: Mapped[str] = mapped_column(String(512), default="", nullable=False)
+    pr_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    pr_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reason: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
+
+
+class GitHubAutoPRPolicy(Base):
+    __tablename__ = "github_auto_pr_policies"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    owner_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    repo_full_name: Mapped[str] = mapped_column(String(256), nullable=False)
+    target_branches_json: Mapped[str] = mapped_column(Text, default='["main"]', nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow
+    )
